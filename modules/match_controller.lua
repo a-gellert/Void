@@ -207,9 +207,13 @@ function api.spawn_ship(opts)
         weapon_rate = st.weapon_rate,
         weapon_range = st.weapon_range,
         weapon_type = st.weapon_type,
+        weapon_style = st.weapon_style,
+        bolt_scale = st.bolt_scale,
         proj_speed = st.proj_speed,
         proj_color = st.proj_color,
         muzzle_offsets = st.muzzle_offsets,
+        muzzle_groups = st.muzzle_groups,
+        shot_group = 0,
         missiles_max = st.missiles,
         missiles = st.missiles,
         missile_cd = 0,
@@ -228,6 +232,7 @@ function api.spawn_ship(opts)
         cloak_timer = 0,
         nano_timer = 0,
         hit_flash = 0,
+        bubble_cd = 0,
         under_fire_timer = 0,
         recent_dmg = 0,
         evade_timer = 0,
@@ -365,12 +370,55 @@ function api.build_environment(opts)
             local slot = pool_manager.get_asteroid_slot(ast_idx)
             if slot then
                 ast_idx = ast_idx + 1
-                local mesh_key = (a.model == 1) and "mesh1" or "mesh2"
+                local mesh_key = "mesh" .. math.max(1, math.min(5, a.model or 1))
                 msg.post(slot.urls[mesh_key], "enable")
                 go.set_position(vmath.vector3(a.x, a.y, a.z), slot.id)
                 go.set_rotation(vmath.quat_rotation_y(a.x * 0.37 + a.z * 0.11), slot.id)
                 go.set_scale(vmath.vector3(a.r, a.r, a.r), slot.id)
                 obstacles[#obstacles + 1] = { x = a.x, y = a.y, z = a.z, r = a.r }
+            end
+        end
+    end
+    -- Arena landmarks (crystal spires, mining rigs, derelict hulls, jump gates,
+    -- monoliths, comets). Each prop owns one pool slot and one or more colliders.
+    for _, pr in ipairs(L.props or {}) do
+        local skip_r = keep_r + (pr.keep_r or 0)
+        if pr.keep_always or not near_any(pr.x, pr.y, pr.z, keep, skip_r) then
+            local slot = pool_manager.get_asteroid_slot(ast_idx)
+            if slot and slot.urls[pr.model] then
+                ast_idx = ast_idx + 1
+                local rot = pr.rot or 0.0
+                local sc = pr.scale or 1.0
+                msg.post(slot.urls[pr.model], "enable")
+                go.set_position(vmath.vector3(pr.x, pr.y, pr.z), slot.id)
+                go.set_rotation(vmath.quat_rotation_y(rot), slot.id)
+                go.set_scale(vmath.vector3(sc, sc, sc), slot.id)
+                local c = pr.collider
+                if c then
+                    if c.kind == "torus" then
+                        obstacles[#obstacles + 1] = {
+                            kind = "torus", x = pr.x, y = pr.y, z = pr.z,
+                            ax = c.ax or 0, ay = c.ay or 0, az = c.az or 1,
+                            major_r = (c.major_r or 1) * sc, minor_r = (c.minor_r or 0.2) * sc,
+                        }
+                    else
+                        obstacles[#obstacles + 1] = {
+                            x = pr.x, y = pr.y, z = pr.z, r = (c.r or 4) * sc,
+                        }
+                    end
+                end
+                if pr.colliders then
+                    local ca, sa = math.cos(rot), math.sin(rot)
+                    for _, o in ipairs(pr.colliders) do
+                        local ox, oy, oz = o[1] or 0, o[2] or 0, o[3] or 0
+                        obstacles[#obstacles + 1] = {
+                            x = pr.x + (ox * ca + oz * sa) * sc,
+                            y = pr.y + oy * sc,
+                            z = pr.z + (-ox * sa + oz * ca) * sc,
+                            r = (o[4] or 6) * sc,
+                        }
+                    end
+                end
             end
         end
     end
@@ -494,6 +542,17 @@ local function apply_theme(theme_id)
     local th = arenas_db.THEMES[theme_id] or arenas_db.THEMES.ion
     msg.post("@render:", "clear_color", { color = vmath.vector4(th.clear[1], th.clear[2], th.clear[3], 1) })
     go.set("/star_dome#mesh", "tint", vmath.vector4(th.stars[1], th.stars[2], th.stars[3], th.stars[4]))
+    if th.nebula then
+        go.set("/star_dome#nebula", "tint", vmath.vector4(th.nebula[1], th.nebula[2], th.nebula[3], 0.30))
+    end
+    if th.planet then
+        go.set("/star_dome#planets", "tint", vmath.vector4(th.planet[1], th.planet[2], th.planet[3], 1.0))
+    end
+    local sun = th.sun or { 1.40, 1.25, 0.95 }
+    go.set("/star_dome#sun", "tint", vmath.vector4(sun[1], sun[2], sun[3], 1.0))
+    -- Rotate the whole sky panorama per sector so the nebula bands and planet
+    -- limb are framed in the forward view instead of hiding off to the sides.
+    go.set_rotation(vmath.quat_rotation_y(th.sky_rot or 0), "/star_dome")
     pool_manager.set_dust_color(th.dust[1], th.dust[2], th.dust[3])
 end
 
@@ -534,6 +593,7 @@ function M.start(cfg)
     match.kill_banner_timer = 0
     match.hurt_timer = 0
     match.hurt_from = nil
+    match.charge_glow = 0
     match.missile_warning = false
     match.name_seed = math.random(0, 23)
     match.stats = {
@@ -651,6 +711,7 @@ function M.finish(won)
     res.levels = progress.add_xp(res.xp)
     progress.add_rewards(res.credits, res.parts)
     match.result = res
+    if won then audio.play("fanfare", 0.62) end
     audio.play(won and "victory" or "defeat", 0.75)
 end
 
@@ -699,6 +760,7 @@ local function update_ship_timers(s, dt)
     end
     if s.under_fire_timer > 0 then s.under_fire_timer = math.max(0, s.under_fire_timer - dt) end
     if s.recent_dmg > 0 then s.recent_dmg = math.max(0, s.recent_dmg - (s.max_hull * 0.25) * dt) end
+    if s.bubble_cd > 0 then s.bubble_cd = math.max(0, s.bubble_cd - dt) end
 end
 
 local function respawn(s)
@@ -760,8 +822,15 @@ local function update_pickups(dt)
                                 pool_manager.spawn_vfx(pk.pos, 0.15, 0.88, 1.0, 8.5, 0.45)
                             end
                             if ship.is_player then
-                                audio.play("heal", 0.75)
-                                api.banner(pk.kind == "repair" and "pickup_repair" or "pickup_charge", pk.kind == "repair" and "green" or "aqua", nil, 1.8)
+                                if pk.kind == "repair" then
+                                    audio.play("heal", 0.75)
+                                    api.banner("pickup_repair", "green", nil, 1.8)
+                                else
+                                    -- No giant centre-screen text: the HUD bars glow and
+                                    -- a soft recharge chime confirms the refill.
+                                    audio.play("recharge", 0.8)
+                                    match.charge_glow = 1.0
+                                end
                             end
                             break
                         end
@@ -791,6 +860,7 @@ local function update_structures(dt)
             s.shield = math.min(s.max_shield, s.shield + s.max_shield * s.regen * dt)
         end
         if s.shield_regen_delay and s.shield_regen_delay > 0 then s.shield_regen_delay = s.shield_regen_delay - dt end
+        if s.bubble_cd and s.bubble_cd > 0 then s.bubble_cd = math.max(0, s.bubble_cd - dt) end
     end
 end
 
@@ -849,6 +919,7 @@ local function control_player(p, dt)
         if p.boost_started then
             p.boost_started = false
             audio.play("boost", 0.4)
+            camera_rig.add_shake(0.36) -- ~0.15 s at the 2.4/s trauma decay
         end
         camera_rig.update_battle(p, aim, dt)
 
@@ -862,7 +933,11 @@ local function control_player(p, dt)
         end
         if inp.dash then
             local sign = (inp.strafe ~= 0) and -inp.strafe or ((inp.steer_x >= 0) and -1 or 1)
-            if not combat_manager.activate_dash(p, sign) then audio.play("error", 0.3) end
+            if combat_manager.activate_dash(p, sign) then
+                camera_rig.add_shake(0.36)
+            else
+                audio.play("error", 0.3)
+            end
         end
         if inp.missile then
             if locked and p.missiles > 0 then
@@ -916,6 +991,7 @@ function M.update(dt)
     if match.hit_marker_timer > 0 then match.hit_marker_timer = math.max(0, match.hit_marker_timer - dt) end
     if match.kill_banner_timer > 0 then match.kill_banner_timer = math.max(0, match.kill_banner_timer - dt) end
     if match.hurt_timer > 0 then match.hurt_timer = math.max(0, match.hurt_timer - dt) end
+    if (match.charge_glow or 0) > 0 then match.charge_glow = math.max(0, match.charge_glow - dt * 1.8) end
     if match.banner then
         match.banner.timer = match.banner.timer - dt
         if match.banner.timer <= 0 then match.banner = nil end
@@ -993,6 +1069,7 @@ function M.update(dt)
     update_pickups(dt)
     update_structures(dt)
     pool_manager.update_vfx(dt)
+    pool_manager.update_debris(dt)
 
     -- Compact removed ships
     local n = #match.ships
@@ -1034,7 +1111,8 @@ function M.campaign_config(mission_id)
     local m = campaign_db.get(mission_id)
     local sector = campaign_db.SECTORS[m.sector]
     return {
-        kind = "campaign", mission_id = m.id, mode = m.mode, layout = m.layout, theme = sector.theme,
+        kind = "campaign", mission_id = m.id, mode = m.mode, layout = m.layout,
+        theme = m.theme or sector.theme,
         difficulty = m.difficulty, bot_tier = m.bot_tier, allies = m.allies, enemies = m.enemies,
         params = m.params, time_limit = m.time_limit, modifiers = m.modifiers,
     }
@@ -1047,7 +1125,8 @@ function M.skirmish_config(preset_id)
     s.skirmish_round = (s.skirmish_round or 0) + 1
     local layouts = preset.layout_cycle
     local layout = layouts[((s.skirmish_round - 1) % #layouts) + 1]
-    local themes = { "kepler", "ion", "crimson", "void" }
+    local layout_def = arenas_db.get_layout(layout)
+    local themes = { "kepler", "ion", "crimson", "void", "cryo", "ember", "miasma", "abyss" }
     local diff = math.max(1, math.min(9, 1 + math.floor(s.level / 2)))
     local tier = math.max(1, math.min(5, progress.get_player_tier(s.selected)))
     local params = {}
@@ -1055,7 +1134,8 @@ function M.skirmish_config(preset_id)
     if preset.mode == "boss" then params.mk = math.min(3, 1 + math.floor(s.level / 8)) end
     return {
         kind = "skirmish", preset_id = preset.id, mode = preset.mode, layout = layout,
-        theme = themes[(s.skirmish_round % #themes) + 1], difficulty = diff, bot_tier = tier,
+        theme = layout_def.theme or themes[(s.skirmish_round % #themes) + 1],
+        difficulty = diff, bot_tier = tier,
         allies = preset.allies, enemies = preset.enemies, params = params,
         time_limit = preset.time_limit, modifiers = {},
     }

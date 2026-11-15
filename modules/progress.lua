@@ -5,6 +5,7 @@ local modules_db = require("data.modules_db")
 local campaign_db = require("data.campaign_db")
 local progression_db = require("data.progression_db")
 local i18n = require("modules.i18n")
+local platform = require("modules.platform")
 
 local M = {}
 
@@ -115,6 +116,20 @@ end
 function M.save()
     if not state then return end
     sys.save(sys.get_save_file(SAVE_APP, SAVE_FILE), state)
+    pcall(platform.save_cloud, "void_profile", state)
+end
+
+function M.sync_cloud(callback)
+    if not state then M.load() end
+    platform.load_cloud("void_profile", function(cloud_state)
+        if type(cloud_state) == "table" and cloud_state.version == 2 then
+            if (cloud_state.xp or 0) > (state.xp or 0) or (cloud_state.level or 1) > (state.level or 1) then
+                merge_into(state, cloud_state)
+                sys.save(sys.get_save_file(SAVE_APP, SAVE_FILE), state)
+            end
+        end
+        if callback then callback() end
+    end)
 end
 
 function M.get()

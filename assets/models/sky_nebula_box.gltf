@@ -1,0 +1,110 @@
+{
+  "asset": {
+    "version": "2.0",
+    "generator": "Void Clash nebula sky box"
+  },
+  "scene": 0,
+  "scenes": [
+    {
+      "nodes": [
+        0
+      ]
+    }
+  ],
+  "nodes": [
+    {
+      "mesh": 0,
+      "name": "sky_nebula_box"
+    }
+  ],
+  "meshes": [
+    {
+      "name": "sky_nebula_box",
+      "primitives": [
+        {
+          "attributes": {
+            "POSITION": 0,
+            "NORMAL": 1,
+            "TEXCOORD_0": 2
+          },
+          "indices": 3,
+          "material": 0
+        }
+      ]
+    }
+  ],
+  "materials": [
+    {
+      "name": "default",
+      "doubleSided": true
+    }
+  ],
+  "accessors": [
+    {
+      "bufferView": 0,
+      "componentType": 5126,
+      "count": 16,
+      "type": "VEC3",
+      "min": [
+        -1100,
+        -1100,
+        -1100
+      ],
+      "max": [
+        1100,
+        1100,
+        1100
+      ]
+    },
+    {
+      "bufferView": 1,
+      "componentType": 5126,
+      "count": 16,
+      "type": "VEC3"
+    },
+    {
+      "bufferView": 2,
+      "componentType": 5126,
+      "count": 16,
+      "type": "VEC2"
+    },
+    {
+      "bufferView": 3,
+      "componentType": 5123,
+      "count": 24,
+      "type": "SCALAR"
+    }
+  ],
+  "bufferViews": [
+    {
+      "buffer": 0,
+      "byteOffset": 0,
+      "byteLength": 192,
+      "target": 34962
+    },
+    {
+      "buffer": 0,
+      "byteOffset": 192,
+      "byteLength": 192,
+      "target": 34962
+    },
+    {
+      "buffer": 0,
+      "byteOffset": 384,
+      "byteLength": 128,
+      "target": 34962
+    },
+    {
+      "buffer": 0,
+      "byteOffset": 512,
+      "byteLength": 48,
+      "target": 34963
+    }
+  ],
+  "buffers": [
+    {
+      "byteLength": 560,
+      "uri": "data:application/octet-stream;base64,AICJxACAicQAAHXEAICJRACAicQAAHXEAICJRACAiUQAAHXEAICJxACAiUQAAHXEAICJRACAicQAAHVEAICJxACAicQAAHVEAICJxACAiUQAAHVEAICJRACAiUQAAHVEAAB1xACAicQAgIlEAAB1xACAicQAgInEAAB1xACAiUQAgInEAAB1xACAiUQAgIlEAAB1RACAicQAgInEAAB1RACAicQAgIlEAAB1RACAiUQAgIlEAAB1RACAiUQAgInEAAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAAAAAAAAAAIC/AAAAAAAAAAAAAIC/AAAAAAAAAAAAAIC/AAAAAAAAAAAAAIC/AACAPwAAAAAAAAAAAACAPwAAAAAAAAAAAACAPwAAAAAAAAAAAACAPwAAAAAAAAAAAACAvwAAAAAAAAAAAACAvwAAAAAAAAAAAACAvwAAAAAAAAAAAACAvwAAAAAAAAAACtcjPArXIzykcH0/CtcjPKRwfT+kcH0/CtcjPKRwfT8K1yM8CtcjPKRwfT8K1yM8pHB9P6RwfT8K1yM8pHB9PwrXIzwK1yM8pHB9PwrXIzykcH0/pHB9PwrXIzykcH0/CtcjPArXIzykcH0/CtcjPKRwfT+kcH0/CtcjPKRwfT8AAAEAAgAAAAIAAwAEAAUABgAEAAYABwAIAAkACgAIAAoACwAMAA0ADgAMAA4ADwA="
+    }
+  ]
+}

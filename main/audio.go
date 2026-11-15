@@ -118,3 +118,13 @@ embedded_components {
   type: "sound"
   data: "sound: \"/assets/sfx/kill.wav\"\n"
 }
+embedded_components {
+  id: "fanfare"
+  type: "sound"
+  data: "sound: \"/assets/sfx/fanfare.wav\"\n"
+}
+embedded_components {
+  id: "recharge"
+  type: "sound"
+  data: "sound: \"/assets/sfx/recharge.wav\"\n"
+}

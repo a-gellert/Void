@@ -21,6 +21,9 @@ return {
     skirmish_info = "Düşman becerisi %d / 10 — pilot seviyenle artar",
     threat = "TEHDİT %d / 10", rec_tier = "Düşman sınıfı T%d  •  geminiz T%d", reward_line = "Ödül: %d cr  •  %d parça  •  %d XP",
     best_time = "En iyi süre %d:%02d", needs_stars = "(%d yıldız)", locked_mission = "KİLİTLİ",
+    fullscreen = "TAM EKRAN", mute = "SESİ KAPAT", unmute = "SESİ AÇ",
+    rotate_device = "CİHAZI ÇEVİR", rotate_device_hint = "Yatay modda tüm savaşı görürsün",
+    systems = "SİSTEMLER",
     -- ===== Stats / HUD
     hull = "GÖVDE", shield = "KALKAN", weapon = "SİLAH", engine = "MOTOR", energy = "ENERJİ", missiles = "FÜZELER",
     dps = "DPS", speed = "HIZ", mps = "m/s", kills = "VURUŞ", deaths = "ÖLÜM", damage = "HASAR", kd = "K / D",

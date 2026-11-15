@@ -92,4 +92,22 @@ function M.set_alpha_color(node, c, a)
     gui.set_color(node, tmp_col)
 end
 
+-- Stylish portrait-orientation gate. Returns nodes; the owner toggles root.
+function M.orientation_overlay(parent)
+    local root = M.box(parent, 960, 540, 1920, 1080, vmath.vector4(0.010, 0.018, 0.040, 0.97))
+    -- Subtle horizon glow bands so the gate still feels like the game.
+    M.box(root, 0, 300, 1200, 3, vmath.vector4(0.15, 0.78, 0.85, 0.35))
+    M.box(root, 0, -300, 1200, 3, vmath.vector4(0.15, 0.78, 0.85, 0.22))
+    local icon = M.box(root, 0, 115, 150, 150, M.C_AQUA, "icon_rotate")
+    local title = M.text(root, 0, -45, "", 0.72, M.C_WHITE)
+    local hint = M.text(root, 0, -115, "", 0.40, M.C_DIM)
+    gui.set_enabled(root, false)
+    return { root = root, icon = icon, title = title, hint = hint }
+end
+
+function M.set_orientation_text(o, title, hint)
+    gui.set_text(o.title, title or "")
+    gui.set_text(o.hint, hint or "")
+end
+
 return M

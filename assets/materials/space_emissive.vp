@@ -2,7 +2,10 @@
 
 in highp vec4 position;
 in mediump vec2 texcoord0;
+in mediump vec3 normal;
 
+out highp vec4 var_position;
+out mediump vec3 var_normal;
 out mediump vec2 var_texcoord0;
 
 uniform vs_uniforms
@@ -17,5 +20,8 @@ void main()
     var_texcoord0 = texcoord0;
     vec3 p = position.xyz * stretch.xyz;
     p.z += stretch.w;
-    gl_Position = mtx_proj * (mtx_worldview * vec4(p, 1.0));
+    vec4 view_p = mtx_worldview * vec4(p, 1.0);
+    var_position = view_p;
+    var_normal = normalize(mat3(mtx_worldview) * normal);
+    gl_Position = mtx_proj * view_p;
 }

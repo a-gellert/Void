@@ -9,6 +9,8 @@ local ships_db = require("data.ships_db")
 local arenas_db = require("data.arenas_db")
 local audio = require("modules.audio")
 local poki = require("modules.poki")
+local platform = require("modules.platform")
+local web_overlay = require("modules.web_overlay")
 
 local function start_battle(self, cfg)
     self.screen = "battle"
@@ -27,6 +29,11 @@ local function start_skirmish(self, preset_id)
     start_battle(self, match_controller.skirmish_config(preset_id))
 end
 
+local HANGAR_DIST = {
+    wasp = 17.5, phantom = 18.0, falcon = 19.5, raptor = 20.0,
+    bastion = 24.0, aegis = 24.0, drone = 15.0, kamikaze = 16.0,
+}
+
 local function refresh_hangar_ship(self, preview)
     if self.screen ~= "hangar" then return end
     local slot = pool_manager.get_ship_slot(1)
@@ -36,6 +43,7 @@ local function refresh_hangar_ship(self, preview)
     end
     local s = progress.get()
     local sid = (preview and preview.ship_id) or s.selected
+    camera_rig.set_hangar_framing(-0.6, HANGAR_DIST[sid] or 17.0)
     local u = s.owned[sid] and progress.get_upgrades(sid) or ships_db.uniform_upgrades(1)
     local stats = ships_db.get_effective_stats(sid, u)
     local skin = (preview and preview.skin_id) or s.equipped_skin
@@ -53,6 +61,10 @@ local function enter_hangar(self)
     local th = arenas_db.THEMES.ion
     msg.post("@render:", "clear_color", { color = vmath.vector4(th.clear[1], th.clear[2], th.clear[3], 1) })
     go.set("/star_dome#mesh", "tint", vmath.vector4(th.stars[1], th.stars[2], th.stars[3], th.stars[4]))
+    go.set("/star_dome#nebula", "tint", vmath.vector4(th.nebula[1], th.nebula[2], th.nebula[3], 0.20))
+    go.set("/star_dome#planets", "tint", vmath.vector4(th.planet[1], th.planet[2], th.planet[3], 1.0))
+    go.set("/star_dome#sun", "tint", vmath.vector4(th.sun[1], th.sun[2], th.sun[3], 1.0))
+    go.set_rotation(vmath.quat_rotation_y(th.sky_rot or 0), "/star_dome")
     msg.post("/hud#hud_combat", "set_visible", { visible = false })
     msg.post("/hangar#hangar", "set_visible", { visible = true })
     refresh_hangar_ship(self)
@@ -61,8 +73,33 @@ end
 function init(self)
     math.randomseed(os.time())
     msg.post(".", "acquire_input_focus")
-    poki.init()
+    -- One global browser gesture hook: unlocks WebAudio and forwards the event
+    -- to the combat HUD for pointer-lock requests.
+    if html5 and html5.set_interaction_listener then
+        html5.set_interaction_listener(function()
+            audio.on_user_interaction()
+            msg.post("/hud#hud_combat", "user_interaction")
+        end)
+    end
+    -- Single engine window listener (only one can be registered): focus loss
+    -- pauses the battle, resize/orientation updates the safe-area layout.
+    if window.set_listener then
+        window.set_listener(function(_, event)
+            if event == window.WINDOW_EVENT_FOCUS_LOST or event == window.WINDOW_EVENT_ICONIFIED then
+                audio.set_focus_paused(true)
+                msg.post("/hud#hud_combat", "auto_pause")
+            elseif event == window.WINDOW_EVENT_FOCUS_GAINED or event == window.WINDOW_EVENT_DEICONIFIED then
+                audio.set_focus_paused(false)
+            elseif event == window.WINDOW_EVENT_RESIZED then
+                msg.post("/hud#hud_combat", "orientation_changed")
+                msg.post("/hangar#hangar", "orientation_changed")
+            end
+        end)
+    end
+    platform.init()
+    web_overlay.install_background()
     local p = progress.load()
+    progress.sync_cloud()
     audio.set_muted(p.settings.muted)
     audio.start_ambient()
     pool_manager.init()
@@ -76,12 +113,14 @@ end
 
 function update(self, dt)
     local safe_dt = math.min(dt, 0.05)
+    audio.update(safe_dt)
     if self.screen == "hangar" then
         camera_rig.update_hangar(vmath.vector3(0, 0, 0), safe_dt)
     elseif self.screen == "battle" then
         match_controller.update(safe_dt)
         input_state.clear_edges()
     end
+    go.set_position(camera_rig.get_pos(), "/star_dome")
 end
 
 function on_message(self, message_id, message)
@@ -120,6 +159,10 @@ function on_message(self, message_id, message)
             start_skirmish(self, cfg.preset_id)
         else
             enter_hangar(self)
+        end
+    elseif message_id == hash("pause_requested") then
+        if self.screen == "battle" then
+            msg.post("/hud#hud_combat", "auto_pause")
         end
     elseif message_id == hash("refresh_hangar_preview") then
         refresh_hangar_ship(self, message)

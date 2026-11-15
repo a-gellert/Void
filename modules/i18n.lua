@@ -11,9 +11,16 @@ local STRINGS = {
     tr = require("data.lang.tr"),
 }
 
+local platform = require("modules.platform")
+
 local current_lang = "en"
 
 function M.detect_default()
+    local plang = platform.get_language()
+    if STRINGS[plang] then
+        current_lang = plang
+        return current_lang
+    end
     local info = sys.get_sys_info()
     local lang = string.lower(string.sub(info.language or "en", 1, 2))
     current_lang = STRINGS[lang] and lang or "en"

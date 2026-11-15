@@ -55,7 +55,7 @@ function M.update(match, api, dt)
             match.wave_reached = match.wave
             if match.wave > 0 then
                 api.banner("wave_cleared", "green", match.wave, 2.0)
-                audio.play("objective", 0.6)
+                audio.play("fanfare", 0.72)
             end
         end
         if match.wave >= match.wave_total and not match.cfg.params.endless then

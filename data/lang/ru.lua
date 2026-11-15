@@ -21,6 +21,9 @@ return {
     skirmish_info = "Сила врагов %d / 10 — растёт с уровнем пилота",
     threat = "УГРОЗА %d / 10", rec_tier = "Тир врагов T%d  •  ваш корабль T%d", reward_line = "Награда: %d кр  •  %d деталей  •  %d XP",
     best_time = "Лучшее время %d:%02d", needs_stars = "(%d звёзд)", locked_mission = "ЗАКРЫТО",
+    fullscreen = "ПОЛНЫЙ ЭКРАН", mute = "ВЫКЛЮЧИТЬ ЗВУК", unmute = "ВКЛЮЧИТЬ ЗВУК",
+    rotate_device = "ПОВЕРНИТЕ УСТРОЙСТВО", rotate_device_hint = "В горизонтальном режиме виден весь бой",
+    systems = "СИСТЕМЫ",
     -- ===== Статы / HUD
     hull = "КОРПУС", shield = "ЩИТ", weapon = "ОРУЖИЕ", engine = "ДВИГАТЕЛЬ", energy = "ЭНЕРГИЯ", missiles = "РАКЕТЫ",
     dps = "DPS", speed = "СКОРОСТЬ", mps = "м/с", kills = "ФРАГИ", deaths = "СМЕРТИ", damage = "УРОН", kd = "У / С",

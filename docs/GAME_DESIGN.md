@@ -57,19 +57,32 @@ Costs per tier: 150 / 350 / 700 / 1250 credits and 0 / 2 / 5 / 9 parts.
 
 | Hull | Role | Unlock | Price | Hull / Shield (base) | Weapon | Missiles | Modules |
 |---|---|---|---|---|---|---|---|
-| Wasp | Interceptor | Lv 1 | free | 90 / 60 | plasma 11×7.5/s, 175 m | 2 | Warp, EMP, Cloak |
-| Falcon | Fighter | Lv 2 | 400 | 135 / 100 | kinetic 18×5.4/s, 205 m | 3 | Overdrive, Swarm, Nano |
-| Bastion | Frigate | Lv 4 | 900 | 220 / 200 | railgun 62×1.4/s, 300 m | 2 | Dome, Repair, Pulse |
-| Phantom | Interceptor | Lv 6 | 1800 | 85 / 70 | plasma 16×6.4/s, 185 m | 2 | Warp, EMP, Cloak |
-| Raptor | Fighter | Lv 8 | 2600 | 165 / 115 | kinetic 23×4.8/s, 215 m | 4 | Overdrive, Swarm, Nano |
-| Aegis | Frigate | Lv 10 | 3600 | 250 / 260 | railgun 82×1.25/s, 330 m | 3 | Dome, Repair, Pulse |
+| Wasp | Interceptor | Lv 1 | free | 90 / 60 | plasma 11×7.5/s, 210 m | 2 | Warp, EMP, Cloak |
+| Falcon | Fighter | Lv 2 | 400 | 135 / 100 | kinetic 18×5.4/s, 240 m | 3 | Overdrive, Swarm, Nano |
+| Bastion | Frigate | Lv 4 | 900 | 220 / 200 | railgun 62×1.4/s, 340 m | 2 | Dome, Repair, Pulse |
+| Phantom | Interceptor | Lv 6 | 1800 | 85 / 70 | plasma 16×6.4/s, 220 m | 2 | Warp, EMP, Cloak |
+| Raptor | Fighter | Lv 8 | 2600 | 165 / 115 | kinetic 23×4.8/s, 250 m | 4 | Overdrive, Swarm, Nano |
+| Aegis | Frigate | Lv 10 | 3600 | 250 / 260 | railgun 82×1.25/s, 360 m | 3 | Dome, Repair, Pulse |
 
 Damage types: plasma ×1.25 vs shield / ×0.8 vs hull; kinetic & missiles ×0.85 / ×1.25; railgun ×0.9 / ×1.2.
 Shields regenerate 25 %/s after 3 s without damage (ion storm modifier halves it).
 
+**Weapon-class signatures.** Each role fires a distinct projectile model, cadence, muzzle flash and impact:
+
+| Class | Projectile | Muzzles / rhythm | Muzzle + impact |
+|---|---|---|---|
+| Interceptor | thin plasma needle, cyan/violet, hot white core | twin wingtip cannons, high rate | small quick bloom, cyan shield splash |
+| Fighter | short kinetic tracer, amber/orange, hot ring | Falcon alternates upper/lower S-foil pairs; Raptor fires both wingtip cannons | warm spark burst, debris on hull hits |
+| Frigate | long railgun lance, blue/green, segmented rings | Bastion single heavy barrel; Aegis twin alternating accelerators | stretched forward flash, screen shake, expanding triple shockwave |
+
 Enemy-only: **pirate drone** (38 hull, weak plasma), **kamikaze drone** (rams, 55 blast damage, 14 m),
 **freighter** (escort VIP, 1300 hull + 500 shield), **aces** (VIPER/Phantom, WARDEN/Aegis, MAULER/Raptor,
 HEX/Wasp — ×2.5–3.5 hull, no respawn), **dreadnought** (3 generators → 4 turrets → reactor, Mk I–III).
+
+Art direction: each hull has a unique space-opera silhouette (A-wing, TIE, X-wing, Y-wing, Star-Destroyer wedge,
+Nebulon-B spine) with layered armour plates, vents, antennae, bridge windows, hangar frames and engine cowlings.
+Asteroids come in rock, crystal, volcanic (glowing fissures) and ice-reef variants; the sky adds a ringed gas giant,
+ice/red worlds, a distant sun, a dense galactic band and a soft tinted nebula per sector.
 
 ## 4. Modules (2 of 3 per hull, assigned in Hangar → Modules)
 
@@ -103,6 +116,23 @@ Universal: guided missile (40 dmg, recharge 8 s per charge, needs lock), evade, 
 
 Pickups on every layout: **repair** (+40 % hull) and **charge** (shield, energy, cooldowns, missiles), 16–18 s respawn.
 
+**Battle locations (8).** Every arena has its own obstacle field, sky theme, beacon triangle, escort route and race
+loop; mission themes can override the sector palette.
+
+| Location | Theme | Landmarks / cover | Notes |
+|---|---|---|---|
+| Rift | kepler | ring station, hollow asteroid, scattered rocks | training and classic 3-lane fights |
+| Belt | ion | 26-rock metallic belt, hollow asteroid | dense cover, fast race line |
+| Nebula | crimson | ion station, hollow ring, 16 rocks | open centre, long sightlines |
+| Wreck | void | dreadnought boneyard | boss raids only |
+| Crystal Reef | cryo | 12 giant luminous crystal spires, ice hollow | narrow lanes, bright blue sky |
+| Foundry | ember | ring station + 7 mining rigs with drill pods | industrial cover, warm furnace light |
+| Graveyard | miasma | 5 broken capital hulls around a failing station | long hull cover lanes, ghost-green sky |
+| Nexus | abyss | 4 colossal precursor jump gates + 3 monolith clusters | race loop threads the gate apertures |
+
+Note: jump gates are real tori — you can fly through the aperture or clip the ring. Crystal spires, rigs,
+hulls, monoliths and comets are solid sphere colliders; derelict hulls use several spheres along the keel.
+
 ## 6. Campaign (4 sectors × 6 missions = 24 missions, 72 stars)
 
 Sector unlock: previous sector finale cleared **and** 10 / 24 / 38 total stars for sectors 2 / 3 / 4.
@@ -118,27 +148,30 @@ Missions unlock in order. Star 1 = win; stars 2–3 from the mission rules.
 | 1-6 | The Viper | ace ×1 | belt | 3 | 2 | ≤140 s / ≤1 death |
 | 2-1 | Rift Control | domination 4v4 | rift | 3 | 2 | 5+ kills / ≤2 deaths |
 | 2-2 | Cargo Run | escort | rift | 3 | 2 | freighter 50 % / 80 % |
-| 2-3 | Ion Slalom | race 12 + drones | nebula | 3 | 2 | ≤90 s / ≤74 s |
-| 2-4 | Siege of Ion Station | survival 5 | nebula | 4 | 2 | station 40 % / ≤1 death |
-| 2-5 | Belt Brawl | TDM 4v4 →12 | belt | 4 | 2 | 5+ kills / ≤1 death |
+| 2-3 | Ion Slalom | race 12 + drones | crystal | 3 | 2 | ≤90 s / ≤74 s |
+| 2-4 | Siege of Ion Station | survival 5 | crystal | 4 | 2 | station 40 % / ≤1 death |
+| 2-5 | Belt Brawl | TDM 4v4 →12 | foundry | 4 | 2 | 5+ kills / ≤1 death |
 | 2-6 | Leviathan | boss Mk I | wreck | 4 | 2 | ≤140 s / ≤1 death |
 | 3-1 | Storm Convoy | escort, ion storm | nebula | 5 | 3 | freighter 45 % / 75 % |
-| 3-2 | Twin Fangs | ace ×2 | nebula | 5 | 3 | ≤170 s / ≤1 death |
-| 3-3 | Crimson Hold | domination 5v5 | belt | 6 | 3 | 6+ kills / ≤2 deaths |
-| 3-4 | Last Bastion | survival 6, ion storm | rift | 6 | 3 | station 40 % / 70 % |
+| 3-2 | Twin Fangs | ace ×2 | nexus | 5 | 3 | ≤170 s / ≤1 death |
+| 3-3 | Crimson Hold | domination 5v5 | foundry | 6 | 3 | 6+ kills / ≤2 deaths |
+| 3-4 | Last Bastion | survival 6, ion storm | graveyard | 6 | 3 | station 40 % / 70 % |
 | 3-5 | Red Line | race 16 + drones | rift | 6 | 3 | ≤108 s / ≤92 s |
 | 3-6 | Dreadnought Mk II | boss Mk II | wreck | 6 | 3 | ≤160 s / ≤1 death |
 | 4-1 | Void Vanguard | TDM 5v5 →15 | nebula | 7 | 4 | 6+ kills / ≤2 deaths |
-| 4-2 | Lifeline | escort + kamikazes | belt | 7 | 4 | freighter 40 % / 70 % |
-| 4-3 | Core Defense | survival 7 | nebula | 8 | 4 | station 35 % / ≤2 deaths |
-| 4-4 | Eclipse | domination 5v5, weak shields | rift | 8 | 4 | 6+ kills / ≤2 deaths |
+| 4-2 | Lifeline | escort + kamikazes | foundry | 7 | 4 | freighter 40 % / 70 % |
+| 4-3 | Core Defense | survival 7 | nexus | 8 | 4 | station 35 % / ≤2 deaths |
+| 4-4 | Eclipse | domination 5v5, weak shields | graveyard | 8 | 4 | 6+ kills / ≤2 deaths |
 | 4-5 | Ace Gauntlet | ace ×3 | belt | 9 | 5 | ≤220 s / ≤2 deaths |
 | 4-6 | Void Leviathan | boss Mk III | wreck | 9 | 5 | ≤190 s / ≤2 deaths |
 
 Themes per sector (clear colour, star tint, dust): Kepler (teal), Ion (blue), Crimson (red), Void (violet).
+Location themes override them where it fits: Crystal Reef (cryo white-blue), Foundry (ember orange), Graveyard
+(miasma green), Nexus (abyss violet).
 
 **Skirmish** (quick battles, scale with pilot level): Team Battle (Lv 1), Domination (Lv 2),
-Endless Survival (Lv 3), Dreadnought (Lv 5, Mk grows every 8 levels). Layouts rotate.
+Endless Survival (Lv 3), Dreadnought (Lv 5, Mk grows every 8 levels). Layouts rotate across all eight arenas;
+skirmish picks the location's own sky theme.
 
 ## 7. Progression & economy
 
@@ -150,7 +183,9 @@ Endless Survival (Lv 3), Dreadnought (Lv 5, Mk grows every 8 levels). Layouts ro
 - **Cosmetics:** 24 hull paints, 12 engine trails; craft random (2 parts) or chosen (paint 4, trail 3).
 - **Ads (Poki):** 2× reward after a match, +1 tier test drive, random cosmetic; interstitial between matches ≥140 s apart.
 - **Bots:** difficulty 1–10 sets aim error, fire cone, reaction, damage ×0.42–0.82, hull ×0.85–1.2, missiles (≥3),
-  retreat to repairs (≥4); bot ship tier comes from the mission.
+  retreat to repairs (≥5); bot ship tier comes from the mission. Behaviour stays human: reaction delay on a new
+  target, sloppy aim that settles, burst fire, slower module decisions and imperfect turn rate (below the player's
+  on low difficulties).
 
 ## 8. Playtime estimate (why 1+ hour)
 
@@ -160,6 +195,35 @@ Endless Survival (Lv 3), Dreadnought (Lv 5, Mk grows every 8 levels). Layouts ro
   so skirmish and contracts stay useful after the story.
 
 ## 9. Changelog (design)
+
+- **2026-11-15 — Visual overhaul, weapon-class identity, release polish:**
+  - All six player hulls and the enemy ships received layered armour, panel lines, vents, bridge windows, hangar
+    frames, engine cowlings, antennas and asymmetric sensor pods; triangle budgets stay low-poly.
+  - Three projectile families with unique meshes, scale, cadence, muzzle flash and impacts: plasma needles
+    (interceptors), kinetic tracers (fighters), railgun lances (frigates). Frigates add recoil shake and a
+    triple-axis shockwave on impact.
+  - Atmosphere pass: brighter engine plumes, two-lobe specular, cool fill light, stronger Fresnel rim, distance
+    haze and a new volcanic/ice asteroid pair (45 models total).
+  - Anti-overexposure pass: additive blending is limited to projectiles/missiles; sun, shields, explosions,
+    beacons and pickups use normal alpha blending. Hit flashes, planet/nebula/trail brightness, VFX alpha and
+    palette tone mapping were reduced so dense fights keep readable hull detail.
+  - Zero-GC cleanup for VFX tints/scales and laser scaling; budget check reports total triangles and asset size.
+
+- **2026-11-15 — Eight battle locations, new Blender landmarks, campaign remap:**
+  - Arena roster doubled: Crystal Reef (cryo crystals), Foundry (ember mining rigs), Graveyard (miasma broken
+    capital hulls), Nexus (abyss precursor gates + monoliths) join Rift, Belt, Nebula and Wreck.
+  - 6 new Blender environment models with palette UVs: `crystal_spire`, `mining_rig`, `derelict_hull`,
+    `jump_gate`, `monolith`, `comet_core`. Gates use torus collision, hulls use multi-sphere keel colliders.
+  - Campaign missions 2-3/2-4 → Crystal, 2-5/3-3/4-2 → Foundry, 3-4/4-4 → Graveyard, 3-2/4-3 → Nexus.
+    Skirmish TDM/Domination rotate 7 arenas, Endless Survival 6 station arenas.
+  - Location themes (cryo/ember/miasma/abyss) add new sky palettes; missions and skirmish pick them up.
+
+- **2026-11-14 — Arena scale & speed balance, enhanced VFX & shaders:**
+  - `ARENA_RADIUS` extended from 250 m to 380 m (+52% radius, 3.5× volume) with wider spawns and asteroid belts; radar range updated to 390 m.
+  - Ship cruise speeds balanced from 40–72 m/s down to 32–54 m/s (boost 50–97 m/s) with refined agility for readable, satisfying dogfights.
+  - Enhanced shaders: Blinn-Phong specular glints from the sun, two-tone cosmic ambient, Fresnel contour rim lighting, glowing engine nozzles.
+  - Multi-stage cinematic explosions with flying 3D debris sparks, dynamic hit sparks, forcefield Fresnel glow.
+  - Infinite celestial depth with camera-following sky dome.
 
 - **2026-11-13 — controls v2:** mouse-aim instead of cursor-offset rate steering (the old scheme kept the
   ship spinning while the cursor was off-centre); camera follows the aim; nose marker; pointer lock with

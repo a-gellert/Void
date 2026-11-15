@@ -15,8 +15,9 @@
 ## 2. Жёсткие правила
 1. **Без физического движка.** Никаких `collisionobject`. Коллизии — чистый Lua: сферы, торы, отрезок-сфера
    для снарядов (`combat_manager.find_hit`, без туннелирования на 500 м/с).
-2. **Пулы, без `factory.create` в бою.** `modules/pool_manager.lua`: 20 кораблей, 160 лазеров, 40 ракет,
-   56 VFX, 28 астероидов, 3 маяка, 9 частей дредноута, 32 пылинки, 3 бонуса, 16 колец.
+2. **Пулы, без `factory.create` в бою.** `modules/pool_manager.lua`: 20 кораблей, 168 лазеров (3 отдельных пула:
+   plasma/kinetic/railgun), 40 ракет, 72 VFX, 40 препятствий/локации, 3 маяка, 9 частей дредноута, 32 пылинки,
+   3 бонуса, 16 колец.
 3. **UI — Druid + код.** GUI-ноды строятся в `*.gui_script` через `gui/ui_helper.lua`. Боевые кнопки
    (мультитач) — собственный `gui.pick_node`, Druid только для оверлеев/меню.
 4. **Строки — только `data/lang/*.lua`** (`en` — фолбэк, `ru`, `pt`, `tr`). Шрифт содержит ASCII, кириллицу,
@@ -25,25 +26,29 @@
    Межстраничная реклама между матчами не чаще 140 с, звук глушится. Rewarded: 2× награда, тест-драйв, случайный скин.
 6. **Симуляция — в Lua-модулях**, `main/main.script` тикает `match_controller.update(dt)` и очищает одноразовые
    флаги ввода. Скрипты сущностей не используются.
-7. **Генерация ассетов детерминирована** (`tools/gen_assets.js`, сидированный `Math.random`).
+7. **Генерация ассетов детерминирована:** UI/SFX/палитра/шрифт — `tools/gen_assets.js` (сидированный
+   `Math.random`), 3D-модели — `tools/blender/gen_models.py` (фиксированный сид, ручные примитивы).
+   `tools/gen_assets.js` больше не перезаписывает модели (легаси-билдер — только с `VOID_LEGACY_MODELS=1`).
 
 ## 3. Структура
 
 ```text
 ├── PROJECT_DOCS.md / docs/GAME_DESIGN.md / README.md
-├── game.project                     # Defold-конфиг, зависимости (Poki SDK, defold-event, Druid 1.3.0)
+├── game.project                     # Defold-конфиг, зависимости (defold-event, Druid 1.3.0, bridge-defold v2.4.0)
 ├── input/game.input_binding         # мышь, WASD/стрелки, Shift, Space, Q/E/1/2, F/R/ПКМ, Tab, Esc/P, тач, геймпад
+├── res/web/                         # кастомный HTML5-шаблон + playgama-bridge-config.json (Playgama Bridge)
 ├── main/
 │   ├── main.collection              # controller, factories, star_dome, audio, hud, hangar
 │   ├── main.script                  # поток игры: ангар ↔ бой, retry/next, превью корабля
 │   ├── factories.go / audio.go      # фабрики пулов (+ring) / 24 звука
 │   └── game.appmanifest             # вырезание физики/профайлеров из WASM
 ├── render/space.render_script       # 3D-проход, emissive-проход, GUI; сообщения set_space_camera, clear_color
-├── assets/                          # сгенерировано tools/gen_assets.js (модели, палитра, SFX, UI-атлас, шрифт)
+├── assets/                          # сгенерировано tools/gen_assets.js (палитра, SFX, UI, шрифт)
+│   └── models/                      # glTF 2.0 из Blender: tools/blender/gen_models.py
 ├── data/
 │   ├── ships_db.lua                 # 6 корпусов игрока + дрон/камикадзе/грузовик, апгрейды, скины, DURABILITY
 │   ├── modules_db.lua               # DASH, AFTERBURNER, BRAKE, MISSILE, 9 модулей, ROLE_DEFAULTS
-│   ├── arenas_db.lua                # раскладки rift/belt/nebula/wreck, кольца, маршрут эскорта, волны, THEMES
+│   ├── arenas_db.lua                # 8 арен (rift/belt/nebula/wreck/crystal/foundry/graveyard/nexus), props, кольца, маршрут эскорта, волны, THEMES
 │   ├── campaign_db.lua              # 4 сектора × 6 миссий, правила звёзд, награды, пресеты SKIRMISH
 │   ├── progression_db.lua           # уровни пилота, награды за уровень, шаблоны контрактов, награды схватки
 │   ├── bots_db.lua                  # имена, асы, архетипы, skill(difficulty)
@@ -57,13 +62,15 @@
 │   ├── camera_rig.lua               # чейз-камера, камера смерти, орбита ангара, aim point, world_to_screen
 │   ├── input_state.lua              # общее состояние ввода (оси, удержания, одноразовые нажатия, устройство)
 │   ├── progress.lua                 # сейв v2 + миграция v1, ангар, кампания, контракты, настройки
+│   ├── platform.lua                 # единый шлюз платформ (Playgama Bridge, Poki, Yandex, CrazyGames, local)
+│   ├── web_overlay.lua              # фон страницы, CSS-оверлей портретной ориентации, portrait detect
 │   ├── pool_manager.lua, math3d.lua, audio.lua, poki.lua, i18n.lua
 ├── gui/
 │   ├── hud_combat.gui(_script)      # HUD, весь боевой ввод, пауза, результаты
 │   ├── hangar.gui(_script)          # меню: HUB / CAMPAIGN / SKIRMISH / HANGAR / SETTINGS
-│   └── ui_helper.lua                # box/text/para/button/bar, палитра UI
-├── entities/                        # .go с моделями для пулов (ship: 5 мешей + обвесы T2–T5 + trail + dome; ring)
-└── tools/gen_assets.js              # node tools/gen_assets.js — пересоздаёт все ассеты
+│   └── ui_helper.lua                # box/text/para/button/bar, палитра UI, orientation_overlay
+├── entities/                        # .go с моделями пулов (ship: 9 мешей + T2–T5 + trail + dome; asteroid: 5 + station + hollow + crystal/rig/derelict/gate/monolith/comet; projectile: 3 класса снарядов; vfx: sphere + ring; pickup; debris)
+└── tools/                           # gen_assets.js (2D/SFX/UI), gen_nebula_box.js (скайбокс), blender/gen_models.py + mcp_boot.py/mcp_client.py (3D через Blender MCP), check_models.js (контракт и бюджет)
 ```
 
 ## 4. Контракты модулей
@@ -99,6 +106,31 @@
   без захвата — дельты по позиции + поворот у края экрана. Стик/геймпад пишут `steer_x/y` (скорость вращения прицела). Тач: `touch_multi` с назначением пальцев
   (стик слева, удержание FIRE/BOOST, нажатия EVADE/MSL/M1/M2). Событие `touch` игнорируется при тач-устройстве.
 
+### HUD и веб-контролы (`gui/hud_combat.gui_script`, `modules/web_overlay.lua`)
+- Раскладка определяется `input_state.device`: `touch` — две дуги кнопок справа (пассивная
+  прозрачность 35 %, вспышка при нажатии, пиктограммы); `mouse`/`gamepad` — тач-круги скрыты,
+  кулдауны вынесены в панель «СИСТЕМЫ» над шкалами. Тач-устройство определяется по UA
+  (`html5.run`), первый тач-ивент также переключает раскладку.
+- Баннеры/подсказки/предупреждение о ракете — верхняя треть; центральный радиус 200 px свободен.
+  Прицел: белый нейтральный / неоново-зелёный при локе.
+- Верхний правый угол: Fullscreen (`document.getElementById('app-container').requestFullscreen`)
+  и Mute; `window.set_listener` из `main.script` шлёт `auto_pause` при потере фокуса и
+  `orientation_changed` при resize. `window.get_safe_area()` двигает HUD-якоря под вырезы.
+- Портрет: полноэкранный CSS-оверлей `#void-portrait-gate` через `modules/web_overlay.lua`
+  (+ резервный in-canvas оверлей на нативной мобильной сборке).
+
+### Платформы (`modules/platform.lua`, `res/web/*`)
+- `platform.init(callback)`, `gameplay_start/stop`, `try_commercial_break(cb)`, `rewarded_break(cb)`,
+  `save_cloud/load_cloud`, `set_leaderboard`; Playgama Bridge — основной шлюз, `modules/poki.lua`
+  оставлен прокси-обёрткой для совместимости. `res/web/engine_template.html` грузит bridge с CDN
+  и локальным фолбэком; `res/web/playgama-bridge-config.json` фиксирует landscape и рекламу.
+
+### Аудио (`modules/audio.lua`)
+- `MIX` тримит выстрелы/взрывы под сигналы опасности, `alarm` на 0.55 s приглушает боевые SFX.
+- `on_user_interaction` запускает ambient после первого жеста (WebAudio autoplay policy).
+- `set_ad_paused` плавно глушит мастер-гейн и ставит ambient на паузу; `update(dt)` интерполирует.
+- `fanfare` — волна/победа, `recharge` — восстановление щита/модулей.
+
 ### Сейв (`progress`, файл `save_v2`)
 `credits, parts, xp, level, owned{}, selected, upgrades{ship}, loadouts{ship}, unlocked_skins/trails, equipped_*,
 campaign{stars{}, best_time{}}, contracts[3], stats{}, match_count, skirmish_round, test_drive_active, settings{}`.
@@ -109,21 +141,182 @@ campaign{stars{}, best_time{}}, contracts[3], stats{}, match_count, skirmish_rou
   9 — астероиды/станция, 10 — дредноут, 14–15 — эмиссив.
 - `space_palette`: `tint` (rgb > 1 = вспышка попадания; затемнение = маскировка), `skin_offset`.
 - `space_emissive`: `tint`, вершинная `stretch` (растяжение шлейфа при форсаже/рывке).
+- `space_trail`: отдельный шейдер шлейфа: белое горячее сопло → цветной хвост, Fresnel-объём,
+  растяжение `stretch.z` до ×2.5 на boost/dash.
+- `space_stars`: звёздный купол с luminance-alpha — тёмная подложка палитры становится прозрачной,
+  звёзды остаются поверх туманности.
+- `space_planet`: палитровые планеты с атмосферным лимбом; цвет halo — `THEMES[theme].planet`.
+- `space_palette` / `space_planet`: мягкий Reinhard-изгиб (`lit/(lit+k)*m`) — белые/бирюзовые корпуса
+  и планеты сохраняют детали и не выгорают в чистый белый; свет и ambient сбалансированы отдельно.
+- `nebula_soft.png` + `space_nebula.material` + `sky_nebula_box.gltf`: четыре плоскости скайбокса
+  (генерируются `tools/gen_nebula_box.js`), тег `model_nebula`; цвет/прозрачность — `tint` из
+  `THEMES[theme].nebula`, рисуется отдельным проходом **под** звёздным куполом и миром.
+
+### Render-проходы (`render/space.render_script`)
+`clear` → `model_nebula` (фоновая туманность) → `model_sky` (звёзды/планеты/солнце) →
+`model` (корабли/астероиды, depth-write) → `model_emissive` (взрывы, щиты, солнце, маяки, подборы;
+обычный alpha-blend) → `model_additive` (только снаряды/ракеты; контролируемый аддитивный glow) → GUI.
+Туманность и звёздный купол позиционируются по камере и рисуются под миром.
 
 ## 5. Сборка и проверка
 ```bash
-# пересоздать ассеты (после правок tools/gen_assets.js)
+# 2D/UI/SFX/палитра/шрифт (модели не трогает)
 node tools/gen_assets.js
-# сборка HTML5 (bob из пакета редактора; запускать ИМЕННО главный класс Bob, а не -jar — тот стартует редактор)
-"C:/Program Files (x86)/Defold/packages/jdk-25.0.4.1+1/bin/java.exe" -cp "C:/Program Files (x86)/Defold/packages/defold-<sha>.jar" \
-  com.dynamo.bob.Bob --platform=wasm-web --architectures=wasm-web,wasm_pthread-web --archive --variant=release \
-  --bundle-output=dist/html5 resolve build bundle
+# Фоновый скайбокс туманности (4 плоскости, детерминированный glTF)
+node tools/gen_nebula_box.js
+# 3D-модели: Blender 5.2+, GLB -> self-contained glTF, превью в docs/model_previews/
+"D:/Programs/Blender/blender.exe" --background --factory-startup --python tools/blender/gen_models.py
+# Или через живой Blender MCP (GUI; сервер на 127.0.0.1:9876):
+"D:/Programs/Blender/blender.exe" --factory-startup --python tools/blender/mcp_boot.py
+python tools/blender/mcp_client.py --code "import os,sys,runpy; os.environ['VOID_KEEP_SCENE']='1'; sys.path.insert(0,r'D:/DProjects/Void/tools/blender'); os.chdir(r'D:/DProjects/Void'); runpy.run_path(r'D:/DProjects/Void/tools/blender/gen_models.py', run_name='__main__')"
+# контракт моделей: атрибуты, palette-UV, skin-строки, ссылки из .go, tri-бюджет
+node tools/check_models.js
+# верификация переводов i18n (все 293 ключа во всех 4 языках)
+"D:/Programs/Blender/5.2/python/bin/python.exe" tools/check_i18n.py
+
+# СБОРКА РЕЛИЗНЫХ БАНДЛОВ:
+# 1) Poki (отдельный изолированный бандл с официальным extension-poki-sdk):
+"D:/Programs/Blender/5.2/python/bin/python.exe" tools/build_poki.py
+# Результат: poki.zip (3.34 МБ, index.html строго в корне архива для Poki Inspector)
+
+# 2) Яндекс.Игры, CrazyGames, VK (Playgama Bridge):
+"D:/Programs/Blender/5.2/python/bin/python.exe" tools/build_bridge.py
+# Результат: web_bridge_release.zip (3.45 МБ, index.html строго в корне архива)
 ```
 - Нативные расширения собираются на build.defold.com (нужен интернет), движок кешируется в `.internal/cache`.
-- E2E: бандл раздаётся локальным HTTP-сервером и открывается в headless Chrome через CDP (скриншоты, консоль,
+- E2E: бандл раздаётся локальным HTTP-сервером и открывается в headless Chrome/Edge через CDP (скриншоты, консоль,
   ввод мышью/клавиатурой). Ошибки Lua видны в консоли как `ERROR:SCRIPT:`.
 
 ## 6. Журнал изменений
+- **2026-11-15 — Человечный ИИ ботов:**
+  - Убрана «идеальная» реакция: после смены цели бот берёт паузу (`lock_time`), первые выстрелы идут с увеличенным разбросом, затем прицел сходится.
+  - Огонь очередями (`burst_on`/`burst_off`) вместо непрерывного удержания гашетки; уклонение от ракет и активация модулей идут с задержкой реакции и по «тикам» принятия решений.
+  - Боты используют не весь поворот корпуса (`turn_mult` ниже игрока на низких сложностях), реже липнут к игроку и чаще меняют цель (индивидуальный `player_bias` + шум выбора). Отход к ремонту включается только с 5-й сложности.
+- **2026-11-15 — Визуальный оверхаул, классы оружия и подготовка к релизу:**
+  - **Blender MCP:** добавлены `tools/blender/mcp_boot.py` и `mcp_client.py`; модели и превью пересобираются через
+    живой Blender MCP-сервер (порт 9876), генератор поддерживает `VOID_KEEP_SCENE=1` для работы без сброса сцены.
+  - **Модели (45):** все 6 корпусов и враги получили броневые плиты, панельные швы, вентиляцию, окна мостика,
+    ангарные рамы, кольца двигателей, антенны и асимметричные сенсоры. Добавлены `asteroid_04` (вулканические
+    трещины), `asteroid_05` (ледяные кристаллы), `vfx_ring` (трёхосная ударная волна) и 3 снаряда:
+    `projectile_plasma`, `projectile_kinetic`, `projectile_railgun`.
+  - **Оружие по классам:** `ships_db.WEAPON_STYLES` задаёт меш, масштаб, вспышку, искры, отдачу и тип попадания.
+    Перехватчики — тонкие плазменные иглы, истребители — кинетические трассеры (Falcon чередует верхние/нижние
+    крылья), фрегаты — тяжёлые рельсы с растянутой вспышкой, тряской камеры и ударной волной. `pool_manager`
+    использует три отдельных лёгких прототипа (plasma/kinetic/railgun) вместо трёх мешей на каждой пуле.
+  - **Графика:** аддитивный emissive-проход, двухлепестковый блик, холодный заполняющий свет, усиленный Fresnel,
+    дистанционная дымка, более горячие шлейфы; VFX-пул получил `ring`-меши для взрывов и рельсовых попаданий.
+  - **Анти-пересвет:** аддитивный блендинг оставлен только для снарядов/ракет (`model_additive`); солнце, щиты,
+    взрывы, маяки и подборы вернулись на alpha-blend. Снижены hit-flash, яркость планет/туманности/шлейфов,
+    alpha VFX и tone-mapping палитры — плотный бой больше не выжигает кадр в белый.
+  - **Оптимизация/Zero-GC:** статические векторы для масштаба снарядов и tint/scale VFX; `check_models.js`
+    печатает суммарный бюджет (≈40k tris / 3.7 MiB glTF) и предупреждает о превышении лимитов.
+  - **Релиз:** `check_models.js` 45/45, i18n 293×4, Bob wasm-web + wasm_pthread-web; собраны `poki.zip`
+    (3.34 МБ) и `web_bridge_release.zip` (3.45 МБ); smoke-тест обоих шаблонов без `ERROR:SCRIPT`/`ERROR:GAMESYS`.
+- **2026-11-15 — Расширение арен: 8 боевых локаций и новые Blender-модели:**
+  - **Blender (`tools/blender/gen_models.py`):** добавлены 6 средовых моделей — `crystal_spire` (кристаллический риф),
+    `mining_rig` (рудная платформа), `derelict_hull` (разрушенный корпус дредноута), `jump_gate` (вертикальные врата
+    Предтеч), `monolith` (инопланетные обелиски), `comet_core` (ледяная комета с хвостом). Всего 39 моделей;
+    `tools/check_models.js` — 39/39, palette-UV и ссылки из `.go` проверены.
+  - **Новые арены (`data/arenas_db.lua`):** `crystal` (ледяной риф с 12 кристаллическими шпилями), `foundry`
+    (промышленный рудник с 7 платформами), `graveyard` (кладбище дредноутов с 5 составными корпусами-укрытиями),
+    `nexus` (4 колоссальных врат + монолиты, гонка пролетает сквозь апертуры). Итого 8 локаций, у каждой свои
+    кольца, маршрут эскорта, волны, 3 маяка, спавны и тема неба (`cryo`, `ember`, `miasma`, `abyss`).
+  - **Интеграция:** миссии 2-3/2-4 → `crystal`, 2-5/3-3/4-2 → `foundry`, 3-4/4-4 → `graveyard`,
+    3-2/4-3 → `nexus`; схватка TDM/Domination ротирует 7 арен, Survival — 6 арен со станцией. `theme`
+    миссии переопределяет тему сектора; схватка берёт тему локации.
+  - **Движок:** пул препятствий расширен до 40 слотов; `entities/asteroid/asteroid.go` получил 6 новых
+    mesh-компонентов; `match_controller.build_environment` спавнит `props` сферическими и торовыми
+    коллайдерами (врата можно облетать/пролетать сквозь), `keep_always` сохраняет врата на трассе.
+- **2026-11-15 — Интеграция Poki SDK и Poki Inspector Compliance:**
+  - **Причина реджекта Poki Inspector:** архив `poki.zip` ранее упаковывался с корневой поддиректорией `Void Clash 3D/index.html` вместо `/index.html`, из-за чего Poki Inspector не находил SDK; в `platform.lua` проверка `_G.poki_sdk.init` была ложной (у расширения нет `init` в Lua); колбэки `commercial_break` и `rewarded_break` не различали фазы `START` (2) и `SUCCESS` (1), завершая показ рекламы раньше времени.
+  - **Выделенный HTML5-шаблон Poki (`res/web/poki_template.html`):** DNS-prefetch `api.poki.com`/`a.poki-cdn.com`, подключение `poki-sdk.js`, привязка `PokiSDK.init()` перед запуском WASM, отслеживание `Progress.addListener` для `gameLoadingProgress`, гарантированный вызов `gameLoadingFinished()`.
+  - **Выделенный модуль `modules/poki.lua` и адаптер `modules/platform.lua`:**
+    - Константы `COMMERCIAL_BREAK_START` (2), `COMMERCIAL_BREAK_SUCCESS` (1), `REWARDED_BREAK_START` (2), `REWARDED_BREAK_SUCCESS` (1), `REWARDED_BREAK_ERROR` (0).
+    - Автоматическое глушение и восстановление звука вокруг рекламных пауз (`audio.set_ad_paused`).
+    - Старт геймплея `gameplay_start` строго на первом действии игрока в бою, остановка `gameplay_stop` на паузе и экране результатов.
+    - Кулдаун межстраничной рекламы 130 с.
+  - **Автоматические скрипты сборки (`tools/build_poki.py` и `tools/build_bridge.py`):**
+    - Изоляция кэша зависимостей `.internal/lib` и сброс кэша Extender при смене расширений.
+    - Упаковка файлов в корень архивов: `poki.zip` (3.20 МБ) и `web_bridge_release.zip` (3.31 МБ).
+    - Валидация: 33/33 модели, 100% паритет i18n, headless запуск без скриптовых ошибок.
+- **2026-11-14 — Фаза 6: Маркетинг, промо-ассеты, метаданные витрин и чеклист модерации:**
+  - **Промо-ассеты (`assets/store_assets/`):** сгенерирован полный комплект графики для витрин через `tools/gen_store_assets.py` (Pillow 13.0):
+    - Иконки: `icon_512x512.png` (Google Play/веб), `icon_800x800.png` (Poki/CrazyGames), `icon_squircle_800x800.png` и `.jpg` (Яндекс.Игры).
+    - Обложки: `cover_16x9_1920x1080.jpg` (Hero cover фичеринга), `cover_16x9_1200x630.jpg` (OpenGraph/соцсети), `cover_4x3_1200x900.jpg` (карточка каталога), `cover_portrait_600x800.jpg` (мобильная витрина), `cover_vertical_1080x1920.jpg` (вертикальный постер).
+    - Галерея скриншотов 1920×1080: `screenshot_01_dogfight.jpg` (бой у станции), `screenshot_02_hangar.jpg` (ангар и модули), `screenshot_03_evade.jpg` (маневры уклонения), `screenshot_04_sector.jpg` (туманности и базы).
+  - **Метаданные (`docs/STORE_METADATA.md`):** подготовлены полные описания, короткие питчи, инструкции по управлению, списки фич и теги для Яндекс.Игр (RU/EN), Poki (EN) и CrazyGames (EN).
+  - **Локализация:** выполнена автоматическая верификация через `tools/check_i18n.py` — подтверждён 100% паритет ключей (все 293 ключа присутствуют во всех 4 языках: EN, RU, PT, TR).
+  - **Чеклист модерации (`docs/SUBMISSION_CHECKLIST.md`):** пошаговые инструкции и критерии приёмки для публикации на Яндекс.Играх, Poki и CrazyGames.
+- **2026-11-14 — Фазы 1–2: HUD/адаптивность, космическая атмосфера, juice и аудио:**
+  - **HUD:** тач-круги только на `touch`; на ПК — компактная панель «СИСТЕМЫ» с кулдаунами
+    модулей/ракет над щитом. Тач: две дуги под правый палец, пиктограммы, 35 % в покое,
+    вспышка при нажатии. Баннеры/подсказки/ракетная тревога — в верхней трети; прицел тонкий,
+    белый/неоново-зелёный; восстановление щита/модулей — свечение шкал + `recharge`.
+  - **Веб/мобильное:** Fullscreen/Mute рядом с паузой, `scale_mode = fit`, автопауза по
+    `WINDOW_EVENT_FOCUS_LOST`/`ICONIFIED`, `window.get_safe_area()` для вырезов, полноэкранный
+    CSS-портретный оверлей (`modules/web_overlay.lua`) + резервный in-canvas. `main.script`
+    централизует `window.set_listener` (auto_pause/orientation_changed).
+  - **Космос:** `sky_nebula_box.gltf` (генератор `tools/gen_nebula_box.js`) — 4 плоскости
+    туманности в отдельном проходе `model_nebula`; `space_stars` (luminance-alpha) пропускает
+    туманность под звёздами; `space_planet` даёт атмосферный лимб; 4 сектора с
+    clear/stars/dust/nebula/planet/sun/sky_rot.
+  - **Juice:** Fresnel-сферы щита 0.2 с (бирюза/розовый), пул 28 обломков (`entities/debris`),
+    `space_trail` (белое сопло → цветной хвост, ×2.5 на boost/dash), радиальные speed lines,
+    screen shake, `model.max_count = 1536`.
+  - **Аудио:** микс-трим + ducking под сирену, `fanfare` на волнах/победе, `recharge`, ambient
+    после первого жеста, плавные fade in/out вокруг рекламы.
+  - Проверено: `node tools/check_models.js` — 33/33, release-сборка wasm-web + wasm_pthread-web,
+    headless Edge — бой/HUD/туманность/планеты/touch/portrait без `ERROR:SCRIPT`.
+- **2026-11-14 — Фазы 3, 4 и 5: Мультиплатформенность (Playgama Bridge), Zero-GC и релизная сборка:**
+  - **Фаза 4 (Платформы & SDK):**
+    - Добавлен Playgama Bridge (`bridge-defold` v2.4.0) — единый шлюз для 20+ веб-платформ (Яндекс.Игры, CrazyGames, VK, GameDistribution, Poki).
+    - Разработан универсальный адаптер `modules/platform.lua`: автоматический детект платформы, девайса (desktop/mobile/tablet), языка; единый API для `gameplay_start`/`stop`, `try_commercial_break` (строгий кулдаун 130 с), `rewarded_break` (2× награды, тест-драйв) и облачных сохранений `save_cloud`/`load_cloud`.
+    - Создана конфигурация `res/web/playgama-bridge-config.json` с фиксацией landscape-ориентации и настройками рекламы.
+    - Разработан и подключен кастомный HTML5-шаблон `res/web/engine_template.html` (`htmlfile = /res/web/engine_template.html` в `game.project`) с загрузчиком Playgama Bridge CDN + локальным фолбэком и автостандартом Defold.
+    - `modules/poki.lua` переведён на проксирование в `modules/platform.lua` для 100% обратной совместимости.
+  - **Фаза 3 (Геймдизайн, онбординг, прогрессия):**
+    - `modules/i18n.lua`: автоопределение языка игрока из платформы (`platform.get_language()`), фолбэк на систему и `en`.
+    - `modules/progress.lua`: фоновая синхронизация сохранений с облаком платформы (`sync_cloud`), защита от потери прогресса при смене браузера/устройства.
+    - Валидирована экономика кампании: стартовые 300 кредитов + 155 кредитов за миссию 1 позволяют купить Falcon (400) сразу после туториала.
+  - **Фаза 5 (Оптимизация и Zero-GC):**
+    - `modules/camera_rig.lua`: устранены покадровые аллокации `vmath.vector3` и таблиц сообщений в `update_battle` и `apply_shake` (переход на переиспользуемые статические векторы `shake_vec`, `aim_h_vec`, `desired_pos`, `desired_look`, `msg_cam`).
+    - `render/space.render_script`: устранены аллокации таблиц параметров отрисовки `world_opts` и матриц `gui_view`/`gui_proj` в каждом кадре (обновление ортографической проекции только при ресайзе окна).
+    - Валидация качества: `node tools/check_models.js` (33/33 модели ОК), сборка релизного бандла Bob wasm-web + wasm_pthread-web прошла без единой ошибки.
+    - Созданы релизные архивы: `web_bridge_release.zip` (3.31 МБ, Playgama Bridge для Яндекс.Игр, CrazyGames, VK) и `poki.zip` (2.95 МБ, Poki SDK). Оба в пределах целевого бюджета ≤ 5 МБ.
+- **2026-11-14 — Масштаб арены, баланс скорости и кинематографичная графика:**
+  - **Арена и скорость:** `ARENA_RADIUS` увеличен с 250 м до 380 м (+52% по радиусу, ×3.5 по объёму боевой зоны). Спавны, волны и астероидные пояса раздвинуты под просторный бой. `RADAR_RANGE` увеличен до 390 м. Скорости кораблей оптимизированы для тактического догфайта (круиз 32–54 м/с вместо 40–72 м/с, форсаж 50–97 м/с) с сохранением высокой маневренности (3.0–3.9 рад/с). Дальности и скорости снарядов сбалансированы под новый масштаб.
+  - **Шейдеры и освещение:**
+    - `space_palette.fp`: добавлен Блинн-Фонг блик (спекуляр) от солнца на гранях обшивки и кокпите, двухтоновый космический амбиент (тёплый зенит + холодный надир бездны), Френель-свечение силуэта кораблей в космосе, усиленное свечение сопел двигателей (строки палитры 14–15).
+    - `space_emissive.vp` + `space_emissive.fp`: Френель-эффект силового поля для щитовых куполов, пикапов и взрывных волн; ядро лазерных лучей усилено высокоэнергетическим горячим плазменным ядром.
+    - `space_nebula.fp`: вынесен отдельный шейдер мягких космических туманностей без артефактов контуров.
+    - Небесный купол (`/star_dome`): привязан к позиции камеры каждый кадр (`go.set_position(camera_rig.get_pos(), "/star_dome")`), обеспечивая бесконечную глубину космоса без параллакса и клиппинга.
+  - **VFX и частицы:**
+    - Многоступенчатые кинематографичные взрывы: центральная горячая вспышка, расширяющийся огненный шар, кольцевая ударная волна и разлетающиеся во все стороны 3D-осколки/искры с затухающей скоростью.
+    - Динамические искры при попаданиях лазеров (электрические бирюзовые по щитам, золотистые металлические по обшивке и астероидам).
+    - Пул VFX увеличен с 56 до 72 сфер.
+  - Сборка: проверено `tools/check_models.js` (33/33), полный билд `Bob` wasm-web/wasm_pthread-web без ошибок, обновлён `poki.zip` (2.95 МБ).
+- **2026-11-14 — Star Wars-стиль и живое небо:** корабли перерисованы в узнаваемых архетипах (A-wing — wasp,
+  TIE Interceptor — phantom, X-wing — falcon, Y-wing — raptor, Star Destroyer wedge — bastion, Nebulon-B spine — aegis;
+  дрон — TIE-истребитель, камикадзе — TIE-бомбер, у дредноута появились щитовые глобусы и ангар). Усилены
+  контраст/rim палитры и эмиссия (×1.5). Небо: кольцевой газовый гигант с лунами, ледяная и красная планеты,
+  далёкое солнце с золотой короной, плотная галактическая полоса (~1200 звёзд), мягкая туманность
+  (`assets/textures/nebula_soft.png`, `space_nebula.material`, тема `nebula` в `THEMES`). Камера ангара поднята
+  и получила индивидуальную дистанцию для каждого корпуса; небо/туманность не пересвечивают ангар.
+  - Проверено: 33 модели (`node tools/check_models.js`), release-сборка, headless Edge — бой, HUD, планеты,
+    станция и корабли рендерятся, `ERROR:SCRIPT` нет. Скриншоты: `docs/model_previews/`.
+- **2026-11-14 — Blender-модели v3.0:** полный комплект 3D-моделей пересобран в Blender (`tools/blender/gen_models.py`,
+  30 моделей): 6 уникальных корпусов (wasp/phantom/falcon/raptor/bastion/aegis), drone, kamikaze, freighter,
+  4 части дредноута, 4 астероида (+ hollow), станция, маяк, кольцевые врата, снаряды, VFX-сфера, шлейф,
+  кристалл бонуса, звёздный купол и 4 tier-обвеса. Модели сохраняют palette-UV: корпуса — только ячейки
+  строк 0–5 (24 скина через `skin_offset`), механика — строки 8–10, эмиссия — строка 14.
+  - Интеграция: `entities/ship/ship.go` — 9 мешей (6 корпусов + drone/kamikaze/freighter); `pool_manager` —
+    ключи мешей, `TRAIL_SCALE`; `ships_db` — уникальный `mesh` для каждого корпуса и kamikaze;
+    `asteroid_03` + `mesh3` + выбор 1..3 в `match_controller`/`arenas_db`; `pickup_crystal.gltf` для ядра бонуса;
+    звёздный купол — двусторонние квады (материал без cull-настройки).
+  - Инструменты: `tools/check_models.js` (30 моделей, UV/скины/ссылки), `gen_assets.js` больше не генерирует
+    модели (легаси — `VOID_LEGACY_MODELS=1`). Превью: `docs/model_previews/` (ships/environment/hero).
+  - Проверено: `node tools/check_models.js` — 30/30; release-сборка wasm-web + wasm_pthread-web; запуск в
+    headless Edge (WebGL 2) — туториал, HUD и модель wasp рендерятся, `ERROR:SCRIPT` в консоли нет.
 - **2026-11-13 — Управление v2:** mouse-aim вместо руления отклонением курсора (корабль больше не крутится, пока курсор
   не в центре), камера по прицелу, маркер носа, pointer lock с авто-паузой, поворот у края экрана без захвата,
   мягкий аим-ассист, мягче удары об астероиды. Старый `flight_physics.update_player` удалён.

@@ -15,11 +15,18 @@ local proj_mtx = vmath.matrix4()
 local vp_mtx = vmath.matrix4()
 local current_fov = 65.0
 local shake_trauma = 0.0
-local hangar_angle = 0.4
+local hangar_angle = 0.85
 local hangar_offset = vmath.vector3(0, 0, 0)
 local hangar_offset_target = vmath.vector3(0, 0, 0)
 local hangar_dist = 12.0
 local hangar_dist_target = 12.0
+
+-- Preallocated scratch structures to eliminate frame GC allocations
+local shake_vec = vmath.vector3(0, 0, 0)
+local aim_h_vec = vmath.vector3(0, 0, 0)
+local desired_pos = vmath.vector3(0, 0, 0)
+local desired_look = vmath.vector3(0, 0, 0)
+local msg_cam = { view = nil, projection = nil }
 
 function M.get_pos()
     return cam_pos
@@ -39,7 +46,9 @@ local function push_matrices(eye, look, fov)
     view_mtx = vmath.matrix4_look_at(eye, look, UP)
     proj_mtx = vmath.matrix4_perspective(math.rad(fov), aspect, 0.5, 1800)
     vp_mtx = proj_mtx * view_mtx
-    msg.post("@render:", "set_space_camera", { view = view_mtx, projection = proj_mtx })
+    msg_cam.view = view_mtx
+    msg_cam.projection = proj_mtx
+    msg.post("@render:", "set_space_camera", msg_cam)
 end
 
 function M.reset(pos, forward)
@@ -53,14 +62,16 @@ function M.reset(pos, forward)
 end
 
 local function apply_shake(base, dt)
-    local final_pos = vmath.vector3(base.x, base.y, base.z)
+    shake_vec.x = base.x
+    shake_vec.y = base.y
+    shake_vec.z = base.z
     if shake_trauma > 0.001 then
         local mag = shake_trauma * shake_trauma * 1.2
-        final_pos.x = final_pos.x + (math.random() * 2 - 1) * mag
-        final_pos.y = final_pos.y + (math.random() * 2 - 1) * mag
+        shake_vec.x = shake_vec.x + (math.random() * 2 - 1) * mag
+        shake_vec.y = shake_vec.y + (math.random() * 2 - 1) * mag
         shake_trauma = math.max(0.0, shake_trauma - dt * 2.4)
     end
-    return final_pos
+    return shake_vec
 end
 
 -- Mouse-aim chase cam: sits behind the ship along the AIM direction (not the nose),
@@ -74,10 +85,18 @@ function M.update_battle(ship, aim_dir, dt)
     if (ship.warp_flash or 0) > 0 then target_fov = 82.0 end
     current_fov = math3d.lerp(current_fov, target_fov, math.min(1.0, dt * 6.0))
 
-    local aim_h = math3d.normalize_or_default(vmath.vector3(aim.x, aim.y * 0.6, aim.z), ship.forward)
+    aim_h_vec.x = aim.x
+    aim_h_vec.y = aim.y * 0.6
+    aim_h_vec.z = aim.z
+    local aim_h = math3d.normalize_or_default(aim_h_vec, ship.forward)
     local back = 17.0 + math3d.clamp((spd_ratio - 1.0) * 3.0, -1.5, 3.5)
-    local desired_pos = ship.pos - aim_h * back + UP * 4.6
-    local desired_look = ship.pos + aim * 60.0 + UP * 2.0
+    desired_pos.x = ship.pos.x - aim_h.x * back + UP.x * 4.6
+    desired_pos.y = ship.pos.y - aim_h.y * back + UP.y * 4.6
+    desired_pos.z = ship.pos.z - aim_h.z * back + UP.z * 4.6
+
+    desired_look.x = ship.pos.x + aim.x * 60.0 + UP.x * 2.0
+    desired_look.y = ship.pos.y + aim.y * 60.0 + UP.y * 2.0
+    desired_look.z = ship.pos.z + aim.z * 60.0 + UP.z * 2.0
 
     local follow_t = math.min(1.0, dt * 12.0)
     cam_pos.x = math3d.lerp(cam_pos.x, desired_pos.x, follow_t)
@@ -121,7 +140,7 @@ function M.update_hangar(target_pos, dt)
     hangar_offset.x = math3d.lerp(hangar_offset.x, hangar_offset_target.x, t)
     hangar_dist = math3d.lerp(hangar_dist, hangar_dist_target, t)
     local cx = target_pos.x + math.sin(hangar_angle) * hangar_dist
-    local cy = target_pos.y + 3.2
+    local cy = target_pos.y + 6.2
     local cz = target_pos.z + math.cos(hangar_angle) * hangar_dist
     local eye = vmath.vector3(cx, cy, cz)
     local look = target_pos + vmath.vector3(0, -0.4, 0)

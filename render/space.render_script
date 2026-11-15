@@ -19,6 +19,9 @@ function init(self)
     self.predicates = {
         model = render.predicate({ "model" }),
         model_emissive = render.predicate({ "model_emissive" }),
+        model_additive = render.predicate({ "model_additive" }),
+        model_nebula = render.predicate({ "model_nebula" }),
+        model_sky = render.predicate({ "model_sky" }),
         gui = render.predicate({ "gui" }),
         debug_text = render.predicate({ "debug_text" }),
     }
@@ -28,6 +31,11 @@ function init(self)
     self.view = vmath.matrix4_look_at(vmath.vector3(0, 8, 22), vmath.vector3(0, 0, 0), vmath.vector3(0, 1, 0))
     local aspect = math.max(0.1, self.window_w / math.max(1, self.window_h))
     self.proj = vmath.matrix4_perspective(math.rad(65), aspect, 0.5, 1800)
+    self.world_opts = { frustum = self.proj * self.view, frustum_planes = render.FRUSTUM_PLANES_ALL }
+    self.gui_view = vmath.matrix4()
+    self.gui_proj = vmath.matrix4_orthographic(0, math.max(1, self.window_w), 0, math.max(1, self.window_h), -1, 1)
+    self.last_gui_w = self.window_w
+    self.last_gui_h = self.window_h
 end
 
 function update(self)
@@ -45,27 +53,50 @@ function update(self)
     -- 3D World Pass
     render.set_view(self.view)
     render.set_projection(self.proj)
-    local frustum = self.proj * self.view
-    local world_opts = { frustum = frustum, frustum_planes = render.FRUSTUM_PLANES_ALL }
+    self.world_opts.frustum = self.proj * self.view
+    local world_opts = self.world_opts
+
+    -- Deep-space backdrop first: the soft nebula is painted straight onto the
+    -- clear colour, under the star dome and every world object.
+    render.disable_state(graphics.STATE_DEPTH_TEST)
+    render.disable_state(graphics.STATE_CULL_FACE)
+    render.enable_state(graphics.STATE_BLEND)
+    render.set_blend_func(graphics.BLEND_FACTOR_SRC_ALPHA, graphics.BLEND_FACTOR_ONE_MINUS_SRC_ALPHA)
+    -- Painted nebula goes down first, behind the star dome and all world objects.
+    render.draw(self.predicates.model_nebula, world_opts)
+
+    -- Star dome / planets / sun sit above the nebula. The stars material turns
+    -- the opaque palette backing into alpha, so only the stars cover the cloud.
+    render.draw(self.predicates.model_sky, world_opts)
 
     render.enable_state(graphics.STATE_DEPTH_TEST)
     render.enable_state(graphics.STATE_CULL_FACE)
     render.disable_state(graphics.STATE_BLEND)
     render.draw(self.predicates.model, world_opts)
 
-    -- Emissive / Translucent 3D Pass (lasers, shields, domes, beacons, trails)
+    -- Emissive / Translucent 3D Pass (explosions, shields, domes, beacons,
+    -- pickups). Normal alpha blending keeps stacked VFX from blowing out to
+    -- white in dense fights.
     render.set_depth_mask(false)
     render.disable_state(graphics.STATE_CULL_FACE)
     render.enable_state(graphics.STATE_BLEND)
     render.set_blend_func(graphics.BLEND_FACTOR_SRC_ALPHA, graphics.BLEND_FACTOR_ONE_MINUS_SRC_ALPHA)
     render.draw(self.predicates.model_emissive, world_opts)
+
+    -- Additive glow pass only for projectiles/missiles. The lower material glow
+    -- budget keeps bolts hot without washing out the whole scene.
+    render.set_blend_func(graphics.BLEND_FACTOR_SRC_ALPHA, graphics.BLEND_FACTOR_ONE)
+    render.draw(self.predicates.model_additive, world_opts)
     render.disable_state(graphics.STATE_DEPTH_TEST)
 
-    -- 2D GUI Pass
-    local gui_view = vmath.matrix4()
-    local gui_proj = vmath.matrix4_orthographic(0, w, 0, h, -1, 1)
-    render.set_view(gui_view)
-    render.set_projection(gui_proj)
+    -- 2D GUI Pass (reusing static gui_view and updating gui_proj only when resized)
+    if w ~= self.last_gui_w or h ~= self.last_gui_h then
+        self.gui_proj = vmath.matrix4_orthographic(0, w, 0, h, -1, 1)
+        self.last_gui_w = w
+        self.last_gui_h = h
+    end
+    render.set_view(self.gui_view)
+    render.set_projection(self.gui_proj)
     render.enable_state(graphics.STATE_STENCIL_TEST)
     render.draw(self.predicates.gui)
     render.draw(self.predicates.debug_text)

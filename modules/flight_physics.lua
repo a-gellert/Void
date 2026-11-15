@@ -247,7 +247,8 @@ function M.update_player_aim(ship, aim_dir, inp, dt)
 end
 
 --- AI flight towards a desired direction. ctl = { boost, brake, strafe }
-function M.update_ai(ship, aim_dir, ctl, dt)
+--- turn_scale lets bots use less than the full hull turn rate (player = 0.8).
+function M.update_ai(ship, aim_dir, ctl, dt, turn_scale)
     if not ship.alive then return end
     update_throttle(ship, ctl, dt)
     local target_dir = math3d.normalize_or_default(aim_dir, ship.forward)
@@ -257,7 +258,7 @@ function M.update_ai(ship, aim_dir, ctl, dt)
     local rx, rz = -ship.forward.z, ship.forward.x
     local lateral = rx * target_dir.x + rz * target_dir.z
     local bank = math3d.clamp(-lateral * 1.15, -0.78, 0.78)
-    local turn_alpha = math.min(1.0, ship.turn_rate * turn_mult(ship) * dt)
+    local turn_alpha = math.min(1.0, ship.turn_rate * turn_mult(ship) * (turn_scale or 1.0) * dt)
     ship.forward = math3d.rotate_towards(ship.forward, target_dir, turn_alpha)
     integrate(ship, ctl.strafe or 0, bank, dt)
 end

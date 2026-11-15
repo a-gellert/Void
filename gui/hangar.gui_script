@@ -10,6 +10,7 @@ local i18n = require("modules.i18n")
 local progress = require("modules.progress")
 local audio = require("modules.audio")
 local poki = require("modules.poki")
+local web_overlay = require("modules.web_overlay")
 
 local UPGRADE_KEYS = { "hull", "weapon", "shield", "engine" }
 local STAT_SPECS = {
@@ -24,6 +25,66 @@ local MODE_COLOR = {
 }
 
 local tmp_scale = vmath.vector3(1, 1, 1)
+
+local function is_mobile_platform()
+    if html5 and html5.run then
+        local ok, mobile = pcall(html5.run,
+            "(function(){var u=navigator.userAgent||'';return /Android|iPhone|iPad|iPod|Mobile/i.test(u)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);})()")
+        if ok and mobile == "true" then return true end
+    end
+    local info = sys.get_sys_info()
+    local name = string.lower((info and info.system_name) or "")
+    return name == "android" or name == "ios" or name == "iphone os" or name == "ipados"
+end
+
+-- Keep the whole menu inside notches / rounded display corners. The hangar
+-- has no world-space HUD markers, so a gentle uniform fit is safe here.
+local function update_adaptivity(self)
+    local w, h = window.get_size()
+    if self.adapt_dirty or self.last_w ~= w or self.last_h ~= h then
+        self.adapt_dirty = false
+        self.last_w, self.last_h = w, h
+        local l, r, t, b = 0, 0, 0, 0
+        local web = html5 and web_overlay.get_safe_insets() or nil
+        if web and web.w > 0 and web.h > 0 then
+            l = math.min(160, math.max(0, web.l / web.w * 1920))
+            r = math.min(160, math.max(0, web.r / web.w * 1920))
+            t = math.min(120, math.max(0, web.t / web.h * 1080))
+            b = math.min(120, math.max(0, web.b / web.h * 1080))
+        elseif window.get_safe_area and w > 0 and h > 0 then
+            local sa = window.get_safe_area()
+            if sa then
+                l = math.min(160, math.max(0, (sa.inset_left or 0) / w * 1920))
+                r = math.min(160, math.max(0, (sa.inset_right or 0) / w * 1920))
+                t = math.min(120, math.max(0, (sa.inset_top or 0) / h * 1080))
+                b = math.min(120, math.max(0, (sa.inset_bottom or 0) / h * 1080))
+            end
+        end
+        local sx = (1920 - l - r) / 1920
+        local sy = (1080 - t - b) / 1080
+        if sx > 0.7 and sy > 0.7 then
+            gui.set_scale(self.root, vmath.vector3(sx, sy, 1))
+            gui.set_position(self.root, vmath.vector3(l, b, 0))
+        else
+            gui.set_scale(self.root, vmath.vector3(1, 1, 1))
+            gui.set_position(self.root, vmath.vector3(0, 0, 0))
+        end
+        if self.orient then
+            local portrait = self.mobile and (function()
+                if html5 and html5.run then
+                    local ok, res = pcall(html5.run, "(window.innerHeight>window.innerWidth)?'1':'0'")
+                    if ok then return res == "1" end
+                end
+                return h > w
+            end)()
+            if portrait ~= self.portrait then
+                self.portrait = portrait
+                gui.set_enabled(self.orient.root, portrait)
+                web_overlay.set_portrait(portrait, i18n.t("rotate_device"), i18n.t("rotate_device_hint"))
+            end
+        end
+    end
+end
 
 local function fmt(key, a, b, c)
     local ok, out = pcall(string.format, i18n.t(key), a or 0, b or 0, c or 0)
@@ -808,6 +869,8 @@ local function build(self)
     build_skirmish(self)
     build_hangar(self)
     build_settings(self)
+    self.orient = ui.orientation_overlay(self.root)
+    ui.set_orientation_text(self.orient, i18n.t("rotate_device"), i18n.t("rotate_device_hint"))
     gui.set_enabled(self.root, self.visible)
 end
 
@@ -821,7 +884,12 @@ function init(self)
     self.sel_mission = "s1m1"
     self.settings_open = false
     self.toast_timer = 0
+    self.mobile = is_mobile_platform()
+    self.portrait = false
+    self.adapt_dirty = true
+    self.last_w, self.last_h = 0, 0
     build(self)
+    update_adaptivity(self)
 end
 
 function final(self)
@@ -830,6 +898,7 @@ end
 
 function update(self, dt)
     if self.druid then self.druid:update(dt) end
+    update_adaptivity(self)
     if self.toast_timer > 0 then
         self.toast_timer = self.toast_timer - dt
         if self.toast_timer <= 0 then gui.set_enabled(self.toast_bg, false) end
@@ -838,6 +907,7 @@ end
 
 function on_input(self, action_id, action)
     if not self.visible then return false end
+    if self.portrait then return true end
     if action_id == hash("pause") and action.pressed then
         if self.settings_open then
             self.settings_open = false
@@ -852,6 +922,11 @@ function on_input(self, action_id, action)
 end
 
 function on_message(self, message_id, message)
+    if message_id == hash("orientation_changed") then
+        self.adapt_dirty = true
+        update_adaptivity(self)
+        return
+    end
     if message_id == hash("set_visible") then
         self.visible = message.visible and true or false
         gui.set_enabled(self.root, self.visible)

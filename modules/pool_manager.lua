@@ -18,7 +18,7 @@ local last_dust_alpha = -1
 
 local pools = {
     ships = {},
-    lasers = {},
+    lasers = { plasma = {}, kinetic = {}, railgun = {} },
     missiles = {},
     vfx = {},
     asteroids = {},
@@ -27,18 +27,34 @@ local pools = {
     dust = {},
     pickups = {},
     rings = {},
+    debris = {},
 }
 
 M.SHIP_POOL = 20
-M.LASER_POOL = 160
+M.LASER_POOL = 168
+M.LASER_POOLS = { plasma = 96, kinetic = 48, railgun = 24 }
 M.MISSILE_POOL = 40
-M.VFX_POOL = 56
-M.ASTEROID_POOL = 28
+M.VFX_POOL = 72
+M.ASTEROID_POOL = 40
 M.RING_POOL = 16
+M.DEBRIS_POOL = 28
 
-local PILOT_MESHES = { interceptor = true, fighter = true, frigate = true }
+local PILOT_MESHES = {
+    wasp = true, phantom = true, falcon = true, raptor = true, bastion = true, aegis = true,
+}
+local SHIP_MESH_KEYS = {
+    "wasp", "phantom", "falcon", "raptor", "bastion", "aegis", "drone", "kamikaze", "freighter",
+}
+local TRAIL_SCALE = { wasp = 0.9, phantom = 0.9, falcon = 1.0, raptor = 1.05, bastion = 1.15, aegis = 1.2,
+    drone = 0.6, kamikaze = 0.65, freighter = 1.4 }
 local ring_tint = vmath.vector4(1, 1, 1, 1)
 local ring_scale = vmath.vector3(1, 1, 1)
+local vfx_scale = vmath.vector3(1, 1, 1)
+local vfx_tint = vmath.vector4(1, 1, 1, 1)
+local debris_scale = vmath.vector3(1, 1, 1)
+local debris_tint = vmath.vector4(1, 0.7, 0.25, 1)
+local debris_axis = vmath.vector3(1, 0, 0)
+local debris_rot = vmath.quat()
 
 local function set_comp_enabled(id, comp, enabled)
     msg.post(msg.url(nil, id, comp), enabled and "enable" or "disable")
@@ -53,10 +69,14 @@ function M.init()
             in_use = false,
             active_mesh = nil,
             urls = {
-                interceptor = msg.url(nil, id, "mesh_interceptor"),
-                fighter = msg.url(nil, id, "mesh_fighter"),
-                frigate = msg.url(nil, id, "mesh_frigate"),
+                wasp = msg.url(nil, id, "mesh_wasp"),
+                phantom = msg.url(nil, id, "mesh_phantom"),
+                falcon = msg.url(nil, id, "mesh_falcon"),
+                raptor = msg.url(nil, id, "mesh_raptor"),
+                bastion = msg.url(nil, id, "mesh_bastion"),
+                aegis = msg.url(nil, id, "mesh_aegis"),
                 drone = msg.url(nil, id, "mesh_drone"),
+                kamikaze = msg.url(nil, id, "mesh_kamikaze"),
                 freighter = msg.url(nil, id, "mesh_freighter"),
                 t2 = msg.url(nil, id, "tier_t2"),
                 t3 = msg.url(nil, id, "tier_t3"),
@@ -72,22 +92,27 @@ function M.init()
         pools.ships[i] = entry
     end
 
-    -- Laser pulses
-    for i = 1, M.LASER_POOL do
-        local id = factory.create("/factories#projectile", HIDE_POS)
-        set_comp_enabled(id, "laser", false)
-        set_comp_enabled(id, "missile", false)
-        pools.lasers[i] = {
-            id = id,
-            url = msg.url(nil, id, "laser"),
-            active = false,
-        }
+    -- Laser pulses: one lightweight prototype per visual family. This keeps the
+    -- total model-instance count low instead of attaching three meshes to every
+    -- pooled bullet.
+    for style, count in pairs(M.LASER_POOLS) do
+        local list = pools.lasers[style]
+        for i = 1, count do
+            local id = factory.create("/factories#laser_" .. style, HIDE_POS)
+            local url = msg.url(nil, id, "laser")
+            msg.post(url, "disable")
+            list[i] = {
+                id = id,
+                url = url,
+                style = style,
+                active = false,
+            }
+        end
     end
 
     -- Missiles
     for i = 1, M.MISSILE_POOL do
         local id = factory.create("/factories#projectile", HIDE_POS)
-        set_comp_enabled(id, "laser", false)
         set_comp_enabled(id, "missile", false)
         pools.missiles[i] = {
             id = id,
@@ -96,19 +121,50 @@ function M.init()
         }
     end
 
-    -- VFX spheres
+    -- VFX spheres and shockwave rings
     for i = 1, M.VFX_POOL do
         local id = factory.create("/factories#vfx", HIDE_POS)
-        local url = msg.url(nil, id, "sphere")
-        msg.post(url, "disable")
+        local urls = {
+            sphere = msg.url(nil, id, "sphere"),
+            ring = msg.url(nil, id, "ring"),
+        }
+        for _, u in pairs(urls) do msg.post(u, "disable") end
         pools.vfx[i] = {
             id = id,
-            url = url,
+            urls = urls,
+            url = nil,
+            mesh = nil,
             active = false,
+            kind = "burst",
             timer = 0,
             duration = 0.4,
             max_scale = 5,
+            start_scale = 0.5,
             r = 1, g = 0.7, b = 0.2,
+            pos = vmath.vector3(0, -5000, 0),
+            vx = 0, vy = 0, vz = 0,
+            drag = 3.0,
+        }
+    end
+
+    -- Glowing low-poly explosion debris
+    for i = 1, M.DEBRIS_POOL do
+        local id = factory.create("/factories#debris", HIDE_POS)
+        local url = msg.url(nil, id, "chunk")
+        msg.post(url, "disable")
+        pools.debris[i] = {
+            id = id,
+            url = url,
+            active = false,
+            age = 0,
+            life = 1.0,
+            pos = vmath.vector3(0, -5000, 0),
+            vx = 0, vy = 0, vz = 0,
+            drag = 1.6,
+            size = 0.5,
+            ax = 1, ay = 0, az = 0,
+            spin = 3,
+            r = 1, g = 0.62, b = 0.22,
         }
     end
 
@@ -120,8 +176,17 @@ function M.init()
             urls = {
                 mesh1 = msg.url(nil, id, "mesh1"),
                 mesh2 = msg.url(nil, id, "mesh2"),
+                mesh3 = msg.url(nil, id, "mesh3"),
+                mesh4 = msg.url(nil, id, "mesh4"),
+                mesh5 = msg.url(nil, id, "mesh5"),
                 hollow = msg.url(nil, id, "mesh_hollow"),
                 station = msg.url(nil, id, "mesh_station"),
+                crystal = msg.url(nil, id, "mesh_crystal"),
+                rig = msg.url(nil, id, "mesh_rig"),
+                derelict = msg.url(nil, id, "mesh_derelict"),
+                gate = msg.url(nil, id, "mesh_gate"),
+                monolith = msg.url(nil, id, "mesh_monolith"),
+                comet = msg.url(nil, id, "mesh_comet"),
             },
         }
         for _, u in pairs(entry.urls) do
@@ -230,11 +295,11 @@ function M.get_ship_slot(index)
     return pools.ships[index]
 end
 
--- mesh: "interceptor" | "fighter" | "frigate" | "drone" | "freighter"
+-- mesh: "wasp" | "phantom" | "falcon" | "raptor" | "bastion" | "aegis" | "drone" | "kamikaze" | "freighter"
 function M.configure_ship_visual(slot, mesh, tier, skin_id, trail_id, visible)
     if not slot then return end
     local u = slot.urls
-    for _, key in ipairs({ "interceptor", "fighter", "frigate", "drone", "freighter" }) do
+    for _, key in ipairs(SHIP_MESH_KEYS) do
         msg.post(u[key], (visible and mesh == key) and "enable" or "disable")
     end
     local pilot = PILOT_MESHES[mesh] and visible
@@ -245,7 +310,7 @@ function M.configure_ship_visual(slot, mesh, tier, skin_id, trail_id, visible)
     msg.post(u.trail, (visible and mesh ~= "freighter") and "enable" or "disable")
     msg.post(u.dome, "disable")
     slot.cloak = 0
-    slot.trail_scale = (mesh == "drone") and 0.6 or 1.0
+    slot.trail_scale = TRAIL_SCALE[mesh] or 1.0
 
     slot.active_mesh = u[mesh]
     if visible and slot.active_mesh then
@@ -274,8 +339,9 @@ function M.set_ship_trail_dash(slot, dash_factor)
     if math.abs(df - (slot.last_dash_factor or 0)) < 0.005 then return end
     slot.last_dash_factor = df
     local base = slot.trail_scale or 1.0
-    local z_scale = (1.0 + 1.8 * df) * base
-    local xy_scale = (1.0 + 0.4 * df) * base
+    -- Boost/dash stretches the plume 2.5x (the release-plan juice target).
+    local z_scale = (1.0 + 1.5 * df) * base
+    local xy_scale = (1.0 + 0.45 * df) * base
     local z_offset = 2.25 * (z_scale - 1.0)
     stretch_vec.x, stretch_vec.y, stretch_vec.z, stretch_vec.w = xy_scale, xy_scale, z_scale, z_offset
     go.set(slot.urls.trail, "stretch", stretch_vec)
@@ -291,7 +357,7 @@ end
 local flash_vec = vmath.vector4(1, 1, 1, 1)
 function M.set_ship_hit_flash(slot, flash_amount)
     if not slot or not slot.active_mesh then return end
-    local f = 1.0 + flash_amount * 2.0
+    local f = 1.0 + flash_amount * 1.15
     local c = 1.0 - 0.82 * (slot.cloak or 0)
     flash_vec.x, flash_vec.y, flash_vec.z, flash_vec.w = f * c, f * c, f * c * (1 + 0.3 * (slot.cloak or 0)), 1.0
     go.set(slot.active_mesh, "tint", flash_vec)
@@ -316,19 +382,26 @@ function M.set_ship_dome(slot, enabled, r, g, b, a)
     end
 end
 
-function M.acquire_laser()
-    for i = 1, #pools.lasers do
-        local p = pools.lasers[i]
+function M.acquire_laser(style)
+    local list = pools.lasers[style] or pools.lasers.plasma
+    for i = 1, #list do
+        local p = list[i]
         if not p.active then
             p.active = true
-            msg.post(p.url, "enable")
             return p
         end
     end
     return nil
 end
 
+--- The slot already owns the correct mesh; configure only reveals it.
+function M.configure_laser(p, style)
+    if not p then return end
+    msg.post(p.url, "enable")
+end
+
 function M.release_laser(p)
+    if not p then return end
     p.active = false
     msg.post(p.url, "disable")
     go.set_position(HIDE_POS, p.id)
@@ -352,23 +425,162 @@ function M.release_missile(p)
     go.set_position(HIDE_POS, p.id)
 end
 
-function M.spawn_vfx(pos, r, g, b, max_scale, duration)
+local function use_vfx_mesh(v, key)
+    if v.mesh == key then return end
+    for k, u in pairs(v.urls) do
+        msg.post(u, (k == key) and "enable" or "disable")
+    end
+    v.mesh = key
+    v.url = v.urls[key]
+end
+
+function M.spawn_vfx(pos, r, g, b, max_scale, duration, vx, vy, vz, drag)
     for i = 1, #pools.vfx do
         local v = pools.vfx[i]
         if not v.active then
             v.active = true
+            v.kind = "burst"
             v.timer = 0
             v.duration = duration or 0.45
             v.max_scale = max_scale or 6.5
+            v.start_scale = 0.5
             v.r, v.g, v.b = r or 1.0, g or 0.65, b or 0.2
-            go.set_position(pos, v.id)
-            go.set_scale(vmath.vector3(0.5, 0.5, 0.5), v.id)
-            go.set(v.url, "tint", vmath.vector4(v.r, v.g, v.b, 0.9))
+            v.pos.x, v.pos.y, v.pos.z = pos.x, pos.y, pos.z
+            v.vx = vx or 0
+            v.vy = vy or 0
+            v.vz = vz or 0
+            v.drag = drag or 3.0
+            use_vfx_mesh(v, "sphere")
+            go.set_position(v.pos, v.id)
+            vfx_scale.x, vfx_scale.y, vfx_scale.z = 0.5, 0.5, 0.5
+            go.set_scale(vfx_scale, v.id)
+            vfx_tint.x, vfx_tint.y, vfx_tint.z, vfx_tint.w = v.r, v.g, v.b, 0.78
+            go.set(v.url, "tint", vfx_tint)
             msg.post(v.url, "enable")
             return v
         end
     end
     return nil
+end
+
+-- Expanding triple-ring shockwave used by big explosions and railgun impacts.
+function M.spawn_shockwave(pos, r, g, b, max_scale, duration, vx, vy, vz)
+    for i = 1, #pools.vfx do
+        local v = pools.vfx[i]
+        if not v.active then
+            v.active = true
+            v.kind = "ring"
+            v.timer = 0
+            v.duration = duration or 0.55
+            v.max_scale = max_scale or 10.0
+            v.start_scale = 1.0
+            v.r, v.g, v.b = r or 0.65, g or 0.9, b or 1.0
+            v.pos.x, v.pos.y, v.pos.z = pos.x, pos.y, pos.z
+            v.vx = vx or 0
+            v.vy = vy or 0
+            v.vz = vz or 0
+            v.drag = 1.2
+            use_vfx_mesh(v, "ring")
+            go.set_position(v.pos, v.id)
+            vfx_scale.x, vfx_scale.y, vfx_scale.z = v.start_scale, v.start_scale, v.start_scale
+            go.set_scale(vfx_scale, v.id)
+            vfx_tint.x, vfx_tint.y, vfx_tint.z, vfx_tint.w = v.r, v.g, v.b, 0.75
+            go.set(v.url, "tint", vfx_tint)
+            msg.post(v.url, "enable")
+            return v
+        end
+    end
+    return nil
+end
+
+function M.spawn_explosion(pos, radius, is_big)
+    local r = radius or 4.0
+    local dur = is_big and 0.85 or 0.55
+    -- 1. Core white-hot blast sphere
+    M.spawn_vfx(pos, 1.0, 0.95, 0.75, r * 1.5, dur * 0.5)
+    -- 2. Expanding fiery blast sphere
+    M.spawn_vfx(pos, 1.0, 0.50, 0.12, r * (is_big and 2.8 or 3.2), dur)
+    -- 3. Outer shockwave
+    M.spawn_vfx(pos, 0.95, 0.35, 0.15, r * (is_big and 4.0 or 4.5), dur * 0.75)
+    -- 3b. Triple-axis energy shockwave ring for readability at distance.
+    M.spawn_shockwave(pos, is_big and 0.55 or 1.0, is_big and 0.88 or 0.55, is_big and 1.0 or 0.18,
+        r * (is_big and 7.5 or 5.0), dur * (is_big and 1.15 or 0.9))
+    -- 4. High-velocity fiery sparks / debris scattering outward in 3D
+    local spark_count = is_big and 8 or 5
+    for k = 1, spark_count do
+        local th = math.random() * math.pi * 2
+        local phi = (math.random() - 0.5) * math.pi
+        local spd = (16 + math.random() * 30) * (is_big and 1.4 or 1.0)
+        local vx = math.cos(th) * math.cos(phi) * spd
+        local vy = math.sin(phi) * spd
+        local vz = math.sin(th) * math.cos(phi) * spd
+        local spark_sz = 1.0 + math.random() * 1.5
+        local spark_dur = 0.32 + math.random() * 0.35
+        M.spawn_vfx(pos, 1.0, 0.65 + math.random() * 0.3, 0.2, spark_sz, spark_dur, vx, vy, vz, 2.8)
+    end
+end
+
+function M.spawn_hit_sparks(pos, normal, is_shield, count, color)
+    local n = count or (is_shield and 3 or 2)
+    local col = color or (is_shield and { 0.30, 0.85, 1.0 } or { 1.0, 0.75, 0.25 })
+    for _ = 1, n do
+        local vx = (math.random() * 2 - 1) * 14 + (normal and normal.x * 10 or 0)
+        local vy = (math.random() * 2 - 1) * 14 + (normal and normal.y * 10 or 0)
+        local vz = (math.random() * 2 - 1) * 14 + (normal and normal.z * 10 or 0)
+        M.spawn_vfx(pos, col[1], col[2], col[3], is_shield and 1.8 or 1.4, 0.22, vx, vy, vz, 4.5)
+    end
+end
+
+-- 0.2 s translucent Fresnel sphere around a ship whose shields absorbed a hit.
+function M.spawn_shield_bubble(pos, radius, r, g, b)
+    local v = M.spawn_vfx(pos, r, g, b, radius or 4, 0.2)
+    if not v then return nil end
+    v.kind = "bubble"
+    v.start_scale = (radius or 4) * 1.02
+    v.max_scale = (radius or 4) * 1.16
+    vfx_scale.x, vfx_scale.y, vfx_scale.z = v.start_scale, v.start_scale, v.start_scale
+    go.set_scale(vfx_scale, v.id)
+    vfx_tint.x, vfx_tint.y, vfx_tint.z, vfx_tint.w = r, g, b, 0.52
+    go.set(v.url, "tint", vfx_tint)
+    return v
+end
+
+-- Tumbling low-poly embers thrown out by critical explosions.
+function M.spawn_debris(pos, count, radius, big)
+    local n = math.max(0, math.min(count or 4, M.DEBRIS_POOL))
+    local total = 0
+    for i = 1, #pools.debris do
+        if total >= n then break end
+        local d = pools.debris[i]
+        if not d.active then
+            total = total + 1
+            local th = math.random() * math.pi * 2
+            local phi = (math.random() - 0.5) * math.pi
+            local spd = (big and 22 or 12) + math.random() * (big and 26 or 16)
+            d.active = true
+            d.age = 0
+            d.life = 0.7 + math.random() * (big and 0.9 or 0.55)
+            d.pos.x = pos.x + (math.random() - 0.5) * (radius or 4) * 0.5
+            d.pos.y = pos.y + (math.random() - 0.5) * (radius or 4) * 0.5
+            d.pos.z = pos.z + (math.random() - 0.5) * (radius or 4) * 0.5
+            d.vx = math.cos(th) * math.cos(phi) * spd
+            d.vy = math.sin(phi) * spd + (big and 6 or 3)
+            d.vz = math.sin(th) * math.cos(phi) * spd
+            d.drag = 1.3 + math.random() * 0.8
+            d.size = ((big and 0.55 or 0.22) + math.random() * (big and 0.85 or 0.32))
+            d.ax, d.ay, d.az = math.random() * 2 - 1, math.random() * 2 - 1, math.random() * 2 - 1
+            d.spin = 2.0 + math.random() * 6.0
+            d.r = 1.0
+            d.g = 0.52 + math.random() * 0.3
+            d.b = 0.12 + math.random() * 0.12
+            go.set_position(d.pos, d.id)
+            debris_scale.x, debris_scale.y, debris_scale.z = d.size, d.size, d.size
+            go.set_scale(debris_scale, d.id)
+            debris_tint.x, debris_tint.y, debris_tint.z, debris_tint.w = d.r, d.g, d.b, 0.95
+            go.set(d.url, "tint", debris_tint)
+            msg.post(d.url, "enable")
+        end
+    end
 end
 
 function M.update_vfx(dt)
@@ -379,12 +591,71 @@ function M.update_vfx(dt)
             local p = v.timer / v.duration
             if p >= 1.0 then
                 v.active = false
-                msg.post(v.url, "disable")
+                if v.url then msg.post(v.url, "disable") end
+                v.mesh = nil
+                v.url = nil
                 go.set_position(HIDE_POS, v.id)
+            elseif v.kind == "ring" then
+                local s = v.start_scale + (v.max_scale - v.start_scale) * p
+                vfx_scale.x, vfx_scale.y, vfx_scale.z = s, s, s
+                go.set_scale(vfx_scale, v.id)
+                local alpha = 0.72 * math.pow(1.0 - p, 1.45)
+                vfx_tint.x, vfx_tint.y, vfx_tint.z, vfx_tint.w = v.r, v.g, v.b, alpha
+                go.set(v.url, "tint", vfx_tint)
+            elseif v.kind == "bubble" then
+                -- Shield bubble: nearly constant radius, quick Fresnel fade.
+                local s = v.start_scale + (v.max_scale - v.start_scale) * p
+                vfx_scale.x, vfx_scale.y, vfx_scale.z = s, s, s
+                go.set_scale(vfx_scale, v.id)
+                local alpha = 0.52 * math.pow(1.0 - p, 1.35)
+                vfx_tint.x, vfx_tint.y, vfx_tint.z, vfx_tint.w = v.r, v.g, v.b, alpha
+                go.set(v.url, "tint", vfx_tint)
             else
+                if v.vx ~= 0 or v.vy ~= 0 or v.vz ~= 0 then
+                    v.pos.x = v.pos.x + v.vx * dt
+                    v.pos.y = v.pos.y + v.vy * dt
+                    v.pos.z = v.pos.z + v.vz * dt
+                    local d = math.max(0.0, 1.0 - v.drag * dt)
+                    v.vx, v.vy, v.vz = v.vx * d, v.vy * d, v.vz * d
+                    go.set_position(v.pos, v.id)
+                end
                 local s = 0.6 + v.max_scale * p
-                go.set_scale(vmath.vector3(s, s, s), v.id)
-                go.set(v.url, "tint", vmath.vector4(v.r, v.g, v.b, (1.0 - p) * 0.85))
+                vfx_scale.x, vfx_scale.y, vfx_scale.z = s, s, s
+                go.set_scale(vfx_scale, v.id)
+                local alpha = (1.0 - p) * (1.0 - p * 0.4) * 0.74
+                vfx_tint.x, vfx_tint.y, vfx_tint.z, vfx_tint.w = v.r, v.g, v.b, alpha
+                go.set(v.url, "tint", vfx_tint)
+            end
+        end
+    end
+end
+
+function M.update_debris(dt)
+    for i = 1, #pools.debris do
+        local d = pools.debris[i]
+        if d.active then
+            d.age = d.age + dt
+            local p = d.age / d.life
+            if p >= 1.0 then
+                d.active = false
+                msg.post(d.url, "disable")
+                go.set_position(HIDE_POS, d.id)
+            else
+                d.pos.x = d.pos.x + d.vx * dt
+                d.pos.y = d.pos.y + d.vy * dt
+                d.pos.z = d.pos.z + d.vz * dt
+                local drag = math.max(0.0, 1.0 - d.drag * dt)
+                d.vx, d.vy, d.vz = d.vx * drag, d.vy * drag, d.vz * drag
+                go.set_position(d.pos, d.id)
+                debris_axis.x, debris_axis.y, debris_axis.z = d.ax, d.ay, d.az
+                debris_rot = vmath.quat_axis_angle(debris_axis, d.spin * d.age)
+                go.set_rotation(debris_rot, d.id)
+                local s = d.size * (1.0 - p * p * 0.72)
+                debris_scale.x, debris_scale.y, debris_scale.z = s, s, s
+                go.set_scale(debris_scale, d.id)
+                local alpha = (1.0 - p) * (1.0 - p * 0.35) * 0.95
+                debris_tint.x, debris_tint.y, debris_tint.z, debris_tint.w = d.r, d.g, d.b, alpha
+                go.set(d.url, "tint", debris_tint)
             end
         end
     end
@@ -574,13 +845,13 @@ end
 
 function M.hide_ship(slot)
     if not slot then return end
-    M.configure_ship_visual(slot, "interceptor", 1, 1, 1, false)
+    M.configure_ship_visual(slot, "wasp", 1, 1, 1, false)
     go.set_position(HIDE_POS, slot.id)
 end
 
 function M.hide_all()
     for i = 1, #pools.ships do
-        M.configure_ship_visual(pools.ships[i], "interceptor", 1, 1, 1, false)
+        M.configure_ship_visual(pools.ships[i], "wasp", 1, 1, 1, false)
         go.set_position(HIDE_POS, pools.ships[i].id)
     end
     for i = 1, #pools.lasers do
@@ -590,13 +861,21 @@ function M.hide_all()
         if pools.missiles[i].active then M.release_missile(pools.missiles[i]) end
     end
     for i = 1, #pools.vfx do
-        pools.vfx[i].active = false
-        msg.post(pools.vfx[i].url, "disable")
-        go.set_position(HIDE_POS, pools.vfx[i].id)
+        local v = pools.vfx[i]
+        v.active = false
+        for _, u in pairs(v.urls) do msg.post(u, "disable") end
+        v.mesh = nil
+        v.url = nil
+        go.set_position(HIDE_POS, v.id)
     end
     for i = 1, #pools.dust do
         msg.post(pools.dust[i].url, "disable")
         go.set_position(HIDE_POS, pools.dust[i].id)
+    end
+    for i = 1, #pools.debris do
+        pools.debris[i].active = false
+        msg.post(pools.debris[i].url, "disable")
+        go.set_position(HIDE_POS, pools.debris[i].id)
     end
     M.hide_environment()
 end

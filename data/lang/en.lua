@@ -21,6 +21,9 @@ return {
     skirmish_info = "Enemy skill %d / 10 — grows with your pilot level",
     threat = "THREAT %d / 10", rec_tier = "Enemy tier T%d  •  your ship T%d", reward_line = "Reward: %d cr  •  %d parts  •  %d XP",
     best_time = "Best time %d:%02d", needs_stars = "(%d stars)", locked_mission = "LOCKED",
+    fullscreen = "FULLSCREEN", mute = "MUTE SOUND", unmute = "UNMUTE SOUND",
+    rotate_device = "TURN YOUR DEVICE", rotate_device_hint = "Landscape gives you the full battle view",
+    systems = "SYSTEMS",
     -- ===== Stats / HUD
     hull = "HULL", shield = "SHIELD", weapon = "WEAPON", engine = "ENGINE", energy = "ENERGY", missiles = "MISSILES",
     dps = "DPS", speed = "SPEED", mps = "m/s", kills = "KILLS", deaths = "DEATHS", damage = "DAMAGE", kd = "K / D",

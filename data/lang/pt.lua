@@ -21,6 +21,9 @@ return {
     skirmish_info = "Habilidade inimiga %d / 10 — cresce com seu nível de piloto",
     threat = "AMEAÇA %d / 10", rec_tier = "Nível inimigo T%d  •  sua nave T%d", reward_line = "Recompensa: %d cr  •  %d peças  •  %d XP",
     best_time = "Melhor tempo %d:%02d", needs_stars = "(%d estrelas)", locked_mission = "BLOQUEADA",
+    fullscreen = "TELA CHEIA", mute = "DESLIGAR SOM", unmute = "LIGAR SOM",
+    rotate_device = "GIRE O DISPOSITIVO", rotate_device_hint = "Na horizontal você vê toda a batalha",
+    systems = "SISTEMAS",
     -- ===== Stats / HUD
     hull = "CASCO", shield = "ESCUDO", weapon = "ARMA", engine = "MOTOR", energy = "ENERGIA", missiles = "MÍSSEIS",
     dps = "DPS", speed = "VELOC.", mps = "m/s", kills = "ABATES", deaths = "MORTES", damage = "DANO", kd = "K / D",

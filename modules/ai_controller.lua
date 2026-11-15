@@ -1,6 +1,7 @@
 -- Bot brains. Kinds:
 --  pilot    full dogfighter: objective-aware targeting, retreat to repairs, strafe weave,
---           missiles, situational modules, reactive dash.
+--           missiles, situational modules, reaction-delayed dash, burst fire and
+--           human-like target-switch/aim-settle delays.
 --  drone    pirate drone: harass the nearest target (player preferred), weak lasers.
 --  kamikaze rams the target (player / VIP / station) and detonates.
 --  dummy    tutorial target: slow orbit around an anchor, never fires.
@@ -56,11 +57,23 @@ local function pick_ship_target(bot, ctx, anchor, anchor_r)
         if targetable(bot, o) then
             local d_sq = math3d.vec_dist_sq(bot.pos, o.pos)
             local score = d_sq
-            if o.is_player then score = score * (bot.archetype == "aggressor" and 0.6 or 0.85) end
-            if o.hull < o.max_hull * 0.4 then score = score * 0.75 end
+            -- Only some pilots have a grudge against the player; the rest are just
+            -- as happy to shoot whoever is closest. This stops the whole enemy team
+            -- from tunnelling the player in every single fight.
+            if o.is_player then
+                if not bot.player_bias then
+                    bot.player_bias = (bot.archetype == "aggressor")
+                        and (0.72 + math.random() * 0.16)
+                        or (0.86 + math.random() * 0.12)
+                end
+                score = score * bot.player_bias
+            end
+            if o.hull < o.max_hull * 0.4 then score = score * 0.88 end
             if o.is_vip then score = score * (bot.vip_bias or 1.0) end
             if anchor and math3d.vec_dist_sq(o.pos, anchor) > anchor_r * anchor_r then score = score * 3.0 end
-            if o == bot.ai_target then score = score * 0.7 end
+            if o == bot.ai_target then score = score * 0.75 end
+            -- Humans do not always pick the optimal target: add a little noise.
+            score = score * (0.90 + math.random() * 0.20)
             if score < best_score then best_score = score; best = o end
         end
     end
@@ -112,22 +125,49 @@ local function threat_dash(bot, skill, dt)
     if bot.dash_cd > 0 then return end
     local missile_threat = combat_manager.has_incoming_missile(bot) or bot.salvo_threat
     local heavy = (bot.under_fire_timer or 0) > 0 and ((bot.recent_dmg or 0) >= bot.max_hull * 0.18)
-    local p = 0
-    if missile_threat then p = 3.5 * skill.reaction elseif heavy then p = 1.6 * skill.reaction end
+    if not missile_threat and not heavy then
+        bot.threat_timer = 0
+        return
+    end
+    -- React after a human-ish delay instead of dashing on the launch frame.
+    bot.threat_timer = (bot.threat_timer or 0) + dt
+    if bot.threat_timer < (skill.reaction_delay or 0.2) then return end
+    local p = missile_threat and skill.dodge_chance
+        or (skill.dodge_chance * 0.55)
     if p > 0 and math.random() < p * dt then
         if combat_manager.activate_dash(bot, bot.evade_sign) then
             bot.evade_timer = 0.8
             bot.recent_dmg = 0
             bot.evade_sign = -(bot.evade_sign or 1)
+            bot.threat_timer = 0
         end
     end
 end
 
+-- Reset aim/burst state whenever the pilot commits to a new target, so it does
+-- not snap onto a fresh enemy with fully settled aim and an open trigger.
+local function note_target_change(bot, target, skill)
+    if target == bot.ai_react_target then return end
+    -- A fresh enemy after a lull gets the full reaction delay; a simple switch
+    -- between two live targets is quicker so target flapping cannot stall DPS.
+    local first = not bot.ai_react_target or not bot.ai_react_target.alive
+    bot.ai_react_target = target
+    bot.ai_track = 0
+    bot.ai_react = target and ((skill.lock_time or 0.3) * (first and 1.0 or 0.5)) or 0
+    bot.burst_on = true
+    bot.burst_timer = target and (skill.burst_on or 0.6) or 0
+end
+
 local function use_modules(bot, ctx, target, d_sq, dot, skill, dt)
-    local chance = skill.module_use * dt * 1.6
+    -- Bots re-evaluate modules on a slow think tick, like a pilot glancing at the
+    -- cooldown bar, instead of popping everything the frame a condition appears.
+    bot.module_think = (bot.module_think or 0) - dt
+    if bot.module_think > 0 then return end
+    bot.module_think = 0.9 + math.random() * 1.1
+    if math.random() > skill.module_use then return end
     for slot = 1, 2 do
         local mod = (slot == 1) and bot.mod1 or bot.mod2
-        if mod and combat_manager.module_ready(bot, slot) and math.random() < chance then
+        if mod and combat_manager.module_ready(bot, slot) then
             local use = false
             local hp = bot.hull / bot.max_hull
             if mod == "microwarp" then
@@ -149,7 +189,10 @@ local function use_modules(bot, ctx, target, d_sq, dot, skill, dt)
             elseif mod == "pulse" then
                 use = (target and d_sq < 45 * 45) or bot.shield < bot.max_shield * 0.3
             end
-            if use then combat_manager.activate_module(bot, slot, ctx.ships, ctx.structures) end
+            if use then
+                combat_manager.activate_module(bot, slot, ctx.ships, ctx.structures)
+                return
+            end
         end
     end
 end
@@ -167,7 +210,7 @@ local function steer_and_fight(bot, ctx, target, goal_pos, skill, dt, opts)
     desired.x = desired.x + ax
     desired.y = desired.y + ay
     desired.z = desired.z + az
-    flight_physics.update_ai(bot, desired, ctl, dt)
+    flight_physics.update_ai(bot, desired, ctl, dt, skill.turn_mult)
 
     if target and target.alive and bot.has_weapon then
         local to_t = target.pos - bot.pos
@@ -175,9 +218,17 @@ local function steer_and_fight(bot, ctx, target, goal_pos, skill, dt, opts)
         local dir_t = math3d.normalize_or_default(to_t)
         local dot = vmath.dot(bot.forward, dir_t)
         local rng = bot.weapon_range * ((opts and opts.range_mult) or 1)
-        if d_sq <= rng * rng and dot > skill.fire_cone then
-            bot.aim_error = skill.aim_error
+        local can_shoot = (bot.ai_react or 0) <= 0
+            and ((opts and opts.burst == false) or (bot.burst_on and (bot.burst_timer or 0) > 0))
+        if d_sq <= rng * rng and dot > skill.fire_cone and can_shoot then
+            -- Aim is sloppy right after a target switch, then settles over lock_time.
+            local lock = math.max(skill.lock_time or 0.2, 0.05)
+            local settle = math.max(0, 1.0 - (bot.ai_track or 0) / lock)
+            bot.aim_error = skill.aim_error * (1.0 + 1.5 * settle)
             combat_manager.fire_primary(bot, target, nil)
+        end
+        if (bot.ai_react or 0) <= 0 then
+            bot.ai_track = (bot.ai_track or 0) + dt
         end
         return d_sq, dot
     end
@@ -188,19 +239,20 @@ end
 local function update_pilot(bot, ctx, dt)
     local arch = bots_db.ARCHETYPES[bot.archetype] or bots_db.ARCHETYPES.tactician
     local skill = ctx.skill(bot.team)
+    bot.ai_react = math.max(0, (bot.ai_react or 0) - dt)
     threat_dash(bot, skill, dt)
 
     -- Retarget periodically
     bot.ai_retarget = (bot.ai_retarget or 0) - dt
     local target = bot.ai_target
     if bot.ai_retarget <= 0 or not target or not target.alive or ((target.cloak_timer or 0) > 0) then
-        bot.ai_retarget = 0.7 + math.random() * 0.6
+        bot.ai_retarget = 0.9 + math.random() * 0.8
         target = nil
         local anchor, anchor_r = nil, nil
         if ctx.mode == "survival" and ctx.station and ctx.station.alive then
-            if bot.team == 1 then anchor, anchor_r = ctx.station.pos, 130 end
+            if bot.team == 1 then anchor, anchor_r = ctx.station.pos, 180 end
         elseif ctx.mode == "escort" and ctx.vip and ctx.vip.alive then
-            if bot.team == 1 then anchor, anchor_r = ctx.vip.pos, 120 end
+            if bot.team == 1 then anchor, anchor_r = ctx.vip.pos, 160 end
         end
         if ctx.mode == "boss" and bot.team == 1 and math.random() < 0.75 then
             target = pick_structure_target(bot, ctx)
@@ -213,12 +265,21 @@ local function update_pilot(bot, ctx, dt)
         bot.locked_target = target
     end
 
+    note_target_change(bot, target, skill)
+    if target and target.alive then
+        bot.burst_timer = (bot.burst_timer or 0) - dt
+        if bot.burst_timer <= 0 then
+            bot.burst_on = not bot.burst_on
+            bot.burst_timer = bot.burst_on and (skill.burst_on or 0.6) or (skill.burst_off or 0.5)
+        end
+    end
+
     -- Goal position
     local goal = nil
     local hp = bot.hull / bot.max_hull
     ctl.boost, ctl.brake, ctl.strafe = false, false, 0
     if skill.retreat_hp > 0 and hp < skill.retreat_hp and ctx.pickups then
-        local pk = nearest_pickup(bot, ctx.pickups, "repair", 220)
+        local pk = nearest_pickup(bot, ctx.pickups, "repair", 320)
         if pk then
             goal = pk.pos
             ctl.boost = bot.energy > bot.max_energy * 0.3
@@ -228,15 +289,15 @@ local function update_pilot(bot, ctx, dt)
         local b = choose_beacon(bot, ctx.beacons)
         if b then
             local d_b = math3d.vec_dist_sq(bot.pos, b.pos)
-            local engage = target and target.alive and math3d.vec_dist_sq(bot.pos, target.pos) < 90 * 90
-            if not engage or d_b > 160 * 160 then
+            local engage = target and target.alive and math3d.vec_dist_sq(bot.pos, target.pos) < 110 * 110
+            if not engage or d_b > 220 * 220 then
                 if d_b > (b.radius * 0.6) ^ 2 then
                     goal = b.pos
                 else
                     local a = ctx.time * 0.9 + bot.slot_idx
                     goal = b.pos + vmath.vector3(math.sin(a) * b.radius * 0.5, math.cos(a * 0.7) * 4, math.cos(a) * b.radius * 0.5)
                 end
-                if d_b > 120 * 120 then ctl.boost = bot.energy > bot.max_energy * 0.5 end
+                if d_b > 160 * 160 then ctl.boost = bot.energy > bot.max_energy * 0.5 end
             end
         end
     end
@@ -252,7 +313,7 @@ local function update_pilot(bot, ctx, dt)
             if vmath.dot(bot.forward, to_t) < 0.2 then ctl.brake = true end
         else
             goal = target.pos
-            if d_sq > 170 * 170 then ctl.boost = bot.energy > bot.max_energy * 0.45 end
+            if d_sq > 220 * 220 then ctl.boost = bot.energy > bot.max_energy * 0.45 end
         end
         if d_sq < bot.weapon_range * bot.weapon_range then
             ctl.strafe = math.sin(ctx.time * 1.4 + bot.slot_idx * 1.7) * arch.strafe_amp
@@ -260,17 +321,20 @@ local function update_pilot(bot, ctx, dt)
     end
     if not goal then
         local a = ctx.time * 0.35 + bot.slot_idx
-        goal = vmath.vector3(math.sin(a) * 80, 12, math.cos(a) * 80)
+        goal = vmath.vector3(math.sin(a) * 110, 15, math.cos(a) * 110)
     end
 
     local d_sq, dot = steer_and_fight(bot, ctx, target, goal, skill, dt)
 
     if target and target.alive then
-        if skill.missile_use and (bot.missiles or 0) > 0 and d_sq < 220 * 220 and dot > 0.6
+        if skill.missile_use and (bot.missiles or 0) > 0 and d_sq < 260 * 260 and dot > 0.6
+            and (bot.ai_react or 0) <= 0
             and math.random() < 0.35 * dt * skill.reaction and not target.is_structure then
             combat_manager.fire_missile(bot, target)
         end
-        use_modules(bot, ctx, target, d_sq, dot, skill, dt)
+        if (bot.ai_react or 0) <= 0 then
+            use_modules(bot, ctx, target, d_sq, dot, skill, dt)
+        end
     elseif hp < 0.6 then
         use_modules(bot, ctx, nil, 1e18, 0, skill, dt)
     end
@@ -279,6 +343,7 @@ end
 -- ================================================================== DRONE
 local function update_drone(bot, ctx, dt)
     local skill = ctx.skill(bot.team)
+    bot.ai_react = math.max(0, (bot.ai_react or 0) - dt)
     bot.ai_retarget = (bot.ai_retarget or 0) - dt
     local target = bot.ai_target
     if bot.ai_retarget <= 0 or not target or not target.alive then
@@ -292,6 +357,7 @@ local function update_drone(bot, ctx, dt)
         target = target or pick_ship_target(bot, ctx, nil, nil)
         bot.ai_target = target
     end
+    note_target_change(bot, target, skill)
     ctl.boost, ctl.brake, ctl.strafe = false, false, 0
     local goal
     if target and target.alive then
@@ -307,7 +373,7 @@ local function update_drone(bot, ctx, dt)
     else
         goal = vmath.vector3(0, 0, 0)
     end
-    steer_and_fight(bot, ctx, target, goal, skill, dt, { range_mult = 1.0 })
+    steer_and_fight(bot, ctx, target, goal, skill, dt, { range_mult = 1.0, burst = false })
 end
 
 -- =============================================================== KAMIKAZE

@@ -3,7 +3,7 @@
 -- an escort path and wave entry points. Missions pick a layout + a sector theme.
 local M = {}
 
-M.ARENA_RADIUS = 250.0
+M.ARENA_RADIUS = 380.0
 
 -- Deterministic Park-Miller LCG (products stay < 2^53, exact in doubles) so
 -- generated fields are identical on every device and Lua VM.
@@ -35,10 +35,11 @@ local function ring_loop(cx, cy, cz, rx, rz, y_amp, n, phase, weave)
     return list
 end
 
-local function gen_field(seed, count, rmin, rmax, shell_min, shell_max, keepout, keep_r)
+local function gen_field(seed, count, rmin, rmax, shell_min, shell_max, keepout, keep_r, models)
     local rnd = lcg(seed)
     local out = {}
     local guard = 0
+    local model_set = models or { 1, 2, 3 }
     while #out < count and guard < 4000 do
         guard = guard + 1
         local r = rmin + rnd() * (rmax - rmin)
@@ -57,87 +58,103 @@ local function gen_field(seed, count, rmin, rmax, shell_min, shell_max, keepout,
             end
         end
         if ok then
-            out[#out + 1] = { x = p[1], y = p[2], z = p[3], r = r, model = (#out % 2) + 1 }
+            out[#out + 1] = { x = p[1], y = p[2], z = p[3], r = r, model = model_set[(#out % #model_set) + 1] }
         end
     end
     return out
 end
 
 local STD_SPAWNS = {
-    team1 = { { -24, 6, 175 }, { 24, 6, 175 }, { -56, -8, 160 }, { 56, 10, 160 }, { 0, 22, 190 } },
-    team2 = { { -24, 6, -175 }, { 24, 6, -175 }, { -56, 10, -160 }, { 56, -8, -160 }, { 0, -18, -190 } },
+    team1 = { { -28, 6, 235 }, { 28, 6, 235 }, { -75, -8, 220 }, { 75, 10, 220 }, { 0, 25, 255 } },
+    team2 = { { -28, 6, -235 }, { 28, 6, -235 }, { -75, 10, -220 }, { 75, -8, -220 }, { 0, -20, -255 } },
 }
 
 local WAVE_SPAWNS = {
-    { 0, 30, -215 }, { 150, 10, -150 }, { -150, -10, -150 },
-    { 205, 40, 20 }, { -205, -30, 20 }, { 0, 90, -190 },
+    { 0, 35, -295 }, { 210, 15, -210 }, { -210, -15, -210 },
+    { 285, 45, 30 }, { -285, -35, 30 }, { 0, 115, -260 },
 }
+
+-- Collect keepout bubbles for procedurally scattered asteroid fields so the
+-- generated rocks never sit on lanes, beacons, pickups or team spawns.
+local function build_keep(rings, path, beacons, pickups, extra, ring_r, path_r)
+    local keep = {}
+    for _, p in ipairs(rings or {}) do keep[#keep + 1] = { p[1], p[2], p[3], ring_r or 30 } end
+    for _, p in ipairs(path or {}) do keep[#keep + 1] = { p[1], p[2], p[3], path_r or 40 } end
+    for _, b in ipairs(beacons or {}) do keep[#keep + 1] = { b.x, b.y, b.z, 38 } end
+    for _, pk in ipairs(pickups or {}) do keep[#keep + 1] = { pk.x, pk.y, pk.z, 24 } end
+    for _, s in ipairs(STD_SPAWNS.team1) do keep[#keep + 1] = { s[1], s[2], s[3], 36 } end
+    for _, s in ipairs(STD_SPAWNS.team2) do keep[#keep + 1] = { s[1], s[2], s[3], 36 } end
+    for _, e in ipairs(extra or {}) do keep[#keep + 1] = e end
+    return keep
+end
 
 -- ===================================================================== RIFT
 M.LAYOUTS = {}
 
 M.LAYOUTS.rift = {
     id = "rift",
+    theme = "kepler",
     station = { x = 0, y = 0, z = 0, core_radius = 16.0 },
-    hollow = { x = -95, y = 0, z = 40, scale = 28.0 },
+    hollow = { x = -130, y = 0, z = 55, scale = 32.0 },
     asteroids = {
-        { x = 68, y = 22, z = 58, r = 14, model = 1 },
-        { x = -56, y = -28, z = -64, r = 16, model = 2 },
-        { x = 112, y = -18, z = 20, r = 13, model = 1 },
-        { x = -120, y = 34, z = -32, r = 15, model = 2 },
-        { x = 28, y = -48, z = 95, r = 12, model = 1 },
-        { x = -35, y = 52, z = -98, r = 13, model = 2 },
-        { x = 82, y = 44, z = -72, r = 15, model = 1 },
-        { x = -72, y = -40, z = 108, r = 12, model = 2 },
-        { x = 148, y = 10, z = -42, r = 14, model = 1 },
-        { x = -152, y = -12, z = 14, r = 14, model = 2 },
-        { x = 14, y = 68, z = 25, r = 11, model = 1 },
-        { x = -18, y = -68, z = -22, r = 11, model = 2 },
+        { x = 95, y = 25, z = 80, r = 16, model = 1 },
+        { x = -80, y = -35, z = -85, r = 18, model = 2 },
+        { x = 155, y = -22, z = 28, r = 15, model = 1 },
+        { x = -165, y = 42, z = -45, r = 16, model = 2 },
+        { x = 38, y = -58, z = 135, r = 14, model = 1 },
+        { x = -48, y = 65, z = -135, r = 15, model = 2 },
+        { x = 115, y = 55, z = -98, r = 16, model = 1 },
+        { x = -98, y = -48, z = 145, r = 14, model = 2 },
+        { x = 195, y = 14, z = -58, r = 16, model = 1 },
+        { x = -205, y = -15, z = 20, r = 16, model = 2 },
+        { x = 20, y = 92, z = 35, r = 13, model = 1 },
+        { x = -24, y = -92, z = -30, r = 13, model = 2 },
     },
     beacons = {
-        { id = "A", x = 0, y = 52, z = 0, radius = 20 },
-        { id = "B", x = -95, y = 0, z = 40, radius = 20 },
-        { id = "C", x = 95, y = -40, z = -45, radius = 20 },
+        { id = "A", x = 0, y = 65, z = 0, radius = 22 },
+        { id = "B", x = -130, y = 0, z = 55, radius = 22 },
+        { id = "C", x = 130, y = -50, z = -60, radius = 22 },
     },
     pickups = {
-        { kind = "repair", x = 0, y = -36, z = 0, radius = 7.5, respawn = 18.0 },
-        { kind = "charge", x = 58, y = 14, z = -12, radius = 7.5, respawn = 18.0 },
-        { kind = "repair", x = -52, y = 18, z = -10, radius = 7.5, respawn = 18.0 },
+        { kind = "repair", x = 0, y = -45, z = 0, radius = 9.0, respawn = 18.0 },
+        { kind = "charge", x = 80, y = 18, z = -16, radius = 9.0, respawn = 18.0 },
+        { kind = "repair", x = -72, y = 22, z = -14, radius = 9.0, respawn = 18.0 },
     },
     spawns = STD_SPAWNS,
-    rings = ring_loop(0, 10, 0, 120, 140, 26, 12, math.pi * 0.5, 0.18),
-    escort_path = { { -140, 10, 130 }, { -130, 60, 40 }, { -40, 45, -60 }, { 70, 20, -110 }, { 150, 10, -130 } },
+    rings = ring_loop(0, 14, 0, 165, 190, 34, 12, math.pi * 0.5, 0.18),
+    escort_path = { { -190, 12, 175 }, { -170, 75, 55 }, { -55, 55, -80 }, { 95, 25, -150 }, { 205, 12, -175 } },
     wave_spawns = WAVE_SPAWNS,
 }
 
 -- ===================================================================== BELT
 do
-    local rings = ring_loop(0, 0, 0, 150, 120, 34, 14, math.pi * 0.5, 0.25)
-    local path = { { -150, 0, 120 }, { -80, -30, 60 }, { -10, -60, -20 }, { 70, -20, -90 }, { 150, 0, -130 } }
+    local rings = ring_loop(0, 0, 0, 205, 165, 42, 14, math.pi * 0.5, 0.25)
+    local path = { { -205, 0, 160 }, { -110, -38, 80 }, { -15, -75, -25 }, { 95, -25, -125 }, { 205, 0, -175 } }
     local beacons = {
-        { id = "A", x = 0, y = 0, z = 0, radius = 22 },
-        { id = "B", x = -110, y = 20, z = -40, radius = 20 },
-        { id = "C", x = 110, y = -20, z = 40, radius = 20 },
+        { id = "A", x = 0, y = 0, z = 0, radius = 24 },
+        { id = "B", x = -150, y = 25, z = -55, radius = 22 },
+        { id = "C", x = 150, y = -25, z = 55, radius = 22 },
     }
     local keep = {}
-    for _, r in ipairs(rings) do keep[#keep + 1] = { r[1], r[2], r[3], 26 } end
-    for _, p in ipairs(path) do keep[#keep + 1] = { p[1], p[2], p[3], 34 } end
-    for _, b in ipairs(beacons) do keep[#keep + 1] = { b.x, b.y, b.z, 34 } end
-    for _, s in ipairs(STD_SPAWNS.team1) do keep[#keep + 1] = { s[1], s[2], s[3], 30 } end
-    for _, s in ipairs(STD_SPAWNS.team2) do keep[#keep + 1] = { s[1], s[2], s[3], 30 } end
-    keep[#keep + 1] = { 0, -40, 60, 16 }
-    keep[#keep + 1] = { 40, 30, -50, 16 }
-    keep[#keep + 1] = { -60, 30, 30, 16 }
+    for _, r in ipairs(rings) do keep[#keep + 1] = { r[1], r[2], r[3], 28 } end
+    for _, p in ipairs(path) do keep[#keep + 1] = { p[1], p[2], p[3], 38 } end
+    for _, b in ipairs(beacons) do keep[#keep + 1] = { b.x, b.y, b.z, 38 } end
+    for _, s in ipairs(STD_SPAWNS.team1) do keep[#keep + 1] = { s[1], s[2], s[3], 35 } end
+    for _, s in ipairs(STD_SPAWNS.team2) do keep[#keep + 1] = { s[1], s[2], s[3], 35 } end
+    keep[#keep + 1] = { 0, -50, 80, 20 }
+    keep[#keep + 1] = { 55, 38, -65, 20 }
+    keep[#keep + 1] = { -80, 38, 40, 20 }
     M.LAYOUTS.belt = {
         id = "belt",
+        theme = "ion",
         station = nil,
-        hollow = { x = 0, y = 0, z = 0, scale = 30.0 },
-        asteroids = gen_field(1337, 22, 7, 17, 45, 215, keep, 20),
+        hollow = { x = 0, y = 0, z = 0, scale = 34.0 },
+        asteroids = gen_field(1337, 26, 8, 20, 60, 310, keep, 24),
         beacons = beacons,
         pickups = {
-            { kind = "repair", x = 0, y = -40, z = 60, radius = 7.5, respawn = 18.0 },
-            { kind = "charge", x = 40, y = 30, z = -50, radius = 7.5, respawn = 18.0 },
-            { kind = "repair", x = -60, y = 30, z = 30, radius = 7.5, respawn = 18.0 },
+            { kind = "repair", x = 0, y = -50, z = 80, radius = 9.0, respawn = 18.0 },
+            { kind = "charge", x = 55, y = 38, z = -65, radius = 9.0, respawn = 18.0 },
+            { kind = "repair", x = -80, y = 38, z = 40, radius = 9.0, respawn = 18.0 },
         },
         spawns = STD_SPAWNS,
         rings = rings,
@@ -148,30 +165,31 @@ end
 
 -- =================================================================== NEBULA
 do
-    local rings = ring_loop(0, 20, 0, 135, 135, 40, 12, 0.0, 0.3)
-    local path = { { -140, -20, 130 }, { -150, 10, 20 }, { -90, 40, -80 }, { 20, 30, -140 }, { 140, 0, -120 } }
+    local rings = ring_loop(0, 25, 0, 185, 185, 52, 12, 0.0, 0.3)
+    local path = { { -190, -25, 175 }, { -205, 15, 30 }, { -125, 50, -110 }, { 30, 40, -190 }, { 190, 0, -165 } }
     local beacons = {
-        { id = "A", x = 0, y = 50, z = 0, radius = 20 },
-        { id = "B", x = 110, y = 30, z = 60, radius = 20 },
-        { id = "C", x = -100, y = -30, z = -60, radius = 20 },
+        { id = "A", x = 0, y = 65, z = 0, radius = 24 },
+        { id = "B", x = 145, y = 38, z = 80, radius = 22 },
+        { id = "C", x = -135, y = -38, z = -80, radius = 22 },
     }
-    local keep = { { 0, -10, 0, 50 }, { 110, 30, 60, 46 } }
-    for _, r in ipairs(rings) do keep[#keep + 1] = { r[1], r[2], r[3], 28 } end
-    for _, p in ipairs(path) do keep[#keep + 1] = { p[1], p[2], p[3], 36 } end
-    for _, b in ipairs(beacons) do keep[#keep + 1] = { b.x, b.y, b.z, 34 } end
-    for _, s in ipairs(STD_SPAWNS.team1) do keep[#keep + 1] = { s[1], s[2], s[3], 32 } end
-    for _, s in ipairs(STD_SPAWNS.team2) do keep[#keep + 1] = { s[1], s[2], s[3], 32 } end
-    keep[#keep + 1] = { 60, -50, 0, 16 }
-    keep[#keep + 1] = { -60, 20, 70, 16 }
+    local keep = { { 0, -12, 0, 58 }, { 145, 38, 80, 50 } }
+    for _, r in ipairs(rings) do keep[#keep + 1] = { r[1], r[2], r[3], 32 } end
+    for _, p in ipairs(path) do keep[#keep + 1] = { p[1], p[2], p[3], 40 } end
+    for _, b in ipairs(beacons) do keep[#keep + 1] = { b.x, b.y, b.z, 38 } end
+    for _, s in ipairs(STD_SPAWNS.team1) do keep[#keep + 1] = { s[1], s[2], s[3], 36 } end
+    for _, s in ipairs(STD_SPAWNS.team2) do keep[#keep + 1] = { s[1], s[2], s[3], 36 } end
+    keep[#keep + 1] = { 80, -65, 0, 20 }
+    keep[#keep + 1] = { -80, 25, 95, 20 }
     M.LAYOUTS.nebula = {
         id = "nebula",
-        station = { x = 0, y = -10, z = 0, core_radius = 16.0 },
-        hollow = { x = 110, y = 30, z = 60, scale = 26.0 },
-        asteroids = gen_field(4242, 12, 12, 24, 60, 210, keep, 20),
+        theme = "crimson",
+        station = { x = 0, y = -12, z = 0, core_radius = 18.0 },
+        hollow = { x = 145, y = 38, z = 80, scale = 30.0 },
+        asteroids = gen_field(4242, 16, 14, 28, 75, 310, keep, 24),
         beacons = beacons,
         pickups = {
-            { kind = "repair", x = 60, y = -50, z = 0, radius = 7.5, respawn = 18.0 },
-            { kind = "charge", x = -60, y = 20, z = 70, radius = 7.5, respawn = 18.0 },
+            { kind = "repair", x = 80, y = -65, z = 0, radius = 9.0, respawn = 18.0 },
+            { kind = "charge", x = -80, y = 25, z = 95, radius = 9.0, respawn = 18.0 },
         },
         spawns = STD_SPAWNS,
         rings = rings,
@@ -183,18 +201,19 @@ end
 -- ============================================================ DREADNOUGHT WRECKFIELD
 M.LAYOUTS.wreck = {
     id = "wreck",
+    theme = "void",
     asteroids = {
-        { x = 75, y = 18, z = 65, r = 14, model = 1 },
-        { x = -75, y = -14, z = 65, r = 15, model = 2 },
-        { x = 95, y = -22, z = -15, r = 13, model = 1 },
-        { x = -95, y = 24, z = -15, r = 14, model = 2 },
-        { x = 48, y = 42, z = 115, r = 11, model = 1 },
-        { x = -48, y = -36, z = 115, r = 11, model = 2 },
-        { x = 125, y = 12, z = -85, r = 15, model = 1 },
-        { x = -125, y = -16, z = -85, r = 15, model = 2 },
+        { x = 100, y = 24, z = 85, r = 16, model = 1 },
+        { x = -100, y = -18, z = 85, r = 17, model = 2 },
+        { x = 125, y = -28, z = -20, r = 15, model = 1 },
+        { x = -125, y = 30, z = -20, r = 16, model = 2 },
+        { x = 65, y = 52, z = 150, r = 14, model = 1 },
+        { x = -65, y = -45, z = 150, r = 14, model = 2 },
+        { x = 165, y = 16, z = -115, r = 17, model = 1 },
+        { x = -165, y = -20, z = -115, r = 17, model = 2 },
     },
     boss = {
-        pos = { 0, 10, -65 },
+        pos = { 0, 12, -75 },
         hull_radius = 28.0,
         generators = {
             { id = "gen_port", offset = { -22, 4, 5 }, radius = 7.0, hp = 320 },
@@ -211,25 +230,267 @@ M.LAYOUTS.wreck = {
     },
     beacons = {},
     pickups = {
-        { kind = "repair", x = -55, y = 12, z = 35, radius = 7.5, respawn = 16.0 },
-        { kind = "charge", x = 55, y = 12, z = 35, radius = 7.5, respawn = 16.0 },
-        { kind = "repair", x = 0, y = -30, z = 60, radius = 7.5, respawn = 16.0 },
+        { kind = "repair", x = -75, y = 15, z = 45, radius = 9.0, respawn = 16.0 },
+        { kind = "charge", x = 75, y = 15, z = 45, radius = 9.0, respawn = 16.0 },
+        { kind = "repair", x = 0, y = -38, z = 80, radius = 9.0, respawn = 16.0 },
     },
     spawns = {
-        team1 = { { -28, 4, 165 }, { 28, 4, 165 }, { -65, 14, 150 }, { 65, -8, 150 }, { 0, 20, 180 } },
-        team2 = { { -60, 30, -150 }, { 60, 30, -150 }, { 0, 50, -170 }, { -90, 0, -120 }, { 90, 0, -120 } },
+        team1 = { { -32, 5, 235 }, { 32, 5, 235 }, { -85, 16, 215 }, { 85, -10, 215 }, { 0, 25, 255 } },
+        team2 = { { -80, 35, -210 }, { 80, 35, -210 }, { 0, 65, -235 }, { -125, 0, -170 }, { 125, 0, -170 } },
     },
     rings = {},
     escort_path = {},
     wave_spawns = WAVE_SPAWNS,
 }
 
--- Visual themes per campaign sector (clear colour, star dome tint, dust tint).
+-- ================================================================ CRYSTAL REEF
+-- Icy splinter fields around a frozen research station. Narrow lanes between
+-- giant luminous crystals, a hollow ice ring and a fast weaving race loop.
+do
+    local rings = ring_loop(0, 20, 0, 172, 164, 46, 14, math.pi * 0.5, 0.22)
+    local path = { { -190, 15, 150 }, { -118, -50, 35 }, { -8, -22, -70 }, { 96, 42, -150 }, { 192, 0, -160 } }
+    local beacons = {
+        { id = "A", x = 0, y = 65, z = 0, radius = 22 },
+        { id = "B", x = -152, y = -26, z = 96, radius = 22 },
+        { id = "C", x = 150, y = 30, z = -92, radius = 22 },
+    }
+    local pickups = {
+        { kind = "repair", x = 72, y = -60, z = 22, radius = 9.0, respawn = 18.0 },
+        { kind = "charge", x = -76, y = 44, z = -72, radius = 9.0, respawn = 18.0 },
+        { kind = "repair", x = 4, y = 34, z = 150, radius = 9.0, respawn = 18.0 },
+    }
+    local props = {
+        { model = "crystal", x = -118, y = 8, z = -42, scale = 15, rot = 0.4, collider = { r = 1.0 }, keep_r = 7 },
+        { model = "crystal", x = -82, y = -30, z = 72, scale = 12, rot = 1.1, collider = { r = 1.0 }, keep_r = 7 },
+        { model = "crystal", x = 96, y = 22, z = 56, scale = 14, rot = 2.0, collider = { r = 1.0 }, keep_r = 7 },
+        { model = "crystal", x = 132, y = -20, z = -66, scale = 16, rot = 0.7, collider = { r = 1.0 }, keep_r = 7 },
+        { model = "crystal", x = -230, y = 40, z = 150, scale = 18, rot = 1.4, collider = { r = 1.0 }, keep_r = 7 },
+        { model = "crystal", x = 168, y = 44, z = 138, scale = 13, rot = 2.6, collider = { r = 1.0 }, keep_r = 7 },
+        { model = "crystal", x = 42, y = 72, z = -152, scale = 11, rot = 0.2, collider = { r = 1.0 }, keep_r = 7 },
+        { model = "crystal", x = -46, y = -72, z = -132, scale = 12, rot = 1.8, collider = { r = 1.0 }, keep_r = 7 },
+        { model = "crystal", x = 70, y = -45, z = 170, scale = 10, rot = 2.2, collider = { r = 1.0 }, keep_r = 7 },
+        { model = "crystal", x = -195, y = -35, z = -18, scale = 14, rot = 0.9, collider = { r = 1.0 }, keep_r = 7 },
+        { model = "crystal", x = 198, y = 10, z = 22, scale = 12, rot = 1.5, collider = { r = 1.0 }, keep_r = 7 },
+        { model = "crystal", x = 58, y = 92, z = 82, scale = 9, rot = 2.9, collider = { r = 1.0 }, keep_r = 7 },
+        { model = "comet", x = -40, y = 88, z = 40, scale = 8, rot = 0.6, collider = { r = 1.5 }, keep_r = 10 },
+        { model = "comet", x = 150, y = -75, z = -150, scale = 7, rot = 2.4, collider = { r = 1.5 }, keep_r = 10 },
+    }
+    local keep = build_keep(rings, path, beacons, pickups, {
+        { 0, 0, 0, 62 }, { -150, 25, 95, 56 },
+    })
+    M.LAYOUTS.crystal = {
+        id = "crystal",
+        theme = "cryo",
+        station = { x = 0, y = 0, z = 0, core_radius = 17.0 },
+        hollow = { x = -150, y = 25, z = 95, scale = 26.0 },
+        asteroids = gen_field(2026, 14, 10, 24, 80, 320, keep, 24, { 1, 2, 5 }),
+        props = props,
+        beacons = beacons,
+        pickups = pickups,
+        spawns = STD_SPAWNS,
+        rings = rings,
+        escort_path = path,
+        wave_spawns = WAVE_SPAWNS,
+    }
+end
+
+-- ================================================================== FOUNDRY
+-- Industrial ore refinery: a ring station, drill platforms, slag rocks and a
+-- dense metallic belt. Warm furnace light, thick asteroid cover.
+do
+    local rings = ring_loop(0, 20, 0, 184, 176, 42, 14, math.pi * 0.5, 0.20)
+    local path = { { -195, 10, 160 }, { -115, -35, 45 }, { 0, -20, -70 }, { 110, 30, -160 }, { 205, 5, -175 } }
+    local beacons = {
+        { id = "A", x = 0, y = 55, z = 0, radius = 24 },
+        { id = "B", x = -150, y = -32, z = 92, radius = 22 },
+        { id = "C", x = 148, y = 30, z = -92, radius = 22 },
+    }
+    local pickups = {
+        { kind = "repair", x = 80, y = -55, z = 15, radius = 9.0, respawn = 17.0 },
+        { kind = "charge", x = -85, y = 38, z = -65, radius = 9.0, respawn = 17.0 },
+        { kind = "repair", x = 0, y = 40, z = 155, radius = 9.0, respawn = 17.0 },
+    }
+    local props = {
+        { model = "rig", x = -118, y = 0, z = 58, scale = 6.0, rot = 0.3, collider = { r = 3.2 }, keep_r = 10 },
+        { model = "rig", x = 112, y = 26, z = 88, scale = 5.5, rot = 1.2, collider = { r = 3.2 }, keep_r = 10 },
+        { model = "rig", x = -58, y = -40, z = -128, scale = 7.0, rot = 2.0, collider = { r = 3.2 }, keep_r = 10 },
+        { model = "rig", x = 142, y = -16, z = -42, scale = 6.0, rot = 0.8, collider = { r = 3.2 }, keep_r = 10 },
+        { model = "rig", x = -152, y = 34, z = -82, scale = 5.5, rot = 1.7, collider = { r = 3.2 }, keep_r = 10 },
+        { model = "rig", x = 36, y = 62, z = 146, scale = 5.0, rot = 2.5, collider = { r = 3.2 }, keep_r = 10 },
+        { model = "rig", x = 72, y = -56, z = -154, scale = 6.0, rot = 0.5, collider = { r = 3.2 }, keep_r = 10 },
+    }
+    local keep = build_keep(rings, path, beacons, pickups, {
+        { 0, 0, 0, 62 }, { 140, -30, -110, 52 },
+    })
+    M.LAYOUTS.foundry = {
+        id = "foundry",
+        theme = "ember",
+        station = { x = 0, y = 0, z = 0, core_radius = 16.0 },
+        hollow = { x = 140, y = -30, z = -110, scale = 28.0 },
+        asteroids = gen_field(7331, 16, 11, 24, 80, 315, keep, 24, { 1, 3, 4 }),
+        props = props,
+        beacons = beacons,
+        pickups = pickups,
+        spawns = STD_SPAWNS,
+        rings = rings,
+        escort_path = path,
+        wave_spawns = WAVE_SPAWNS,
+    }
+end
+
+-- ========================================================== DREADNOUGHT GRAVEYARD
+-- A silent boneyard of broken capital ships around a failing repair station.
+-- Long hulls form cover lanes; ghost-light nebula and drifting debris.
+do
+    local rings = ring_loop(0, 10, 0, 158, 186, 40, 12, 0.15, 0.28)
+    local path = { { -190, 20, 160 }, { -95, 45, 40 }, { 20, -35, -70 }, { 125, 20, -160 }, { 200, -5, -120 } }
+    local beacons = {
+        { id = "A", x = 0, y = 55, z = 0, radius = 22 },
+        { id = "B", x = -148, y = 28, z = 140, radius = 22 },
+        { id = "C", x = 140, y = -25, z = -70, radius = 22 },
+    }
+    local pickups = {
+        { kind = "repair", x = -70, y = -25, z = 45, radius = 9.0, respawn = 16.0 },
+        { kind = "charge", x = 72, y = 18, z = -45, radius = 9.0, respawn = 16.0 },
+        { kind = "repair", x = 0, y = -40, z = 90, radius = 9.0, respawn = 16.0 },
+    }
+    local hull_colliders = {
+        { -0.2, 0, -3.4, 2.2 }, { 0.1, 0, 0.8, 2.3 },
+        { 0, 0, 4.2, 2.0 }, { 0, 0, 6.2, 1.5 },
+    }
+    local props = {
+        { model = "derelict", x = -210, y = 10, z = 70, scale = 5.5, rot = 0.3,
+          colliders = hull_colliders, keep_r = 16 },
+        { model = "derelict", x = 200, y = -18, z = -140, scale = 6.0, rot = 2.1,
+          colliders = hull_colliders, keep_r = 16 },
+        { model = "derelict", x = 30, y = 58, z = 150, scale = 4.6, rot = 0.9,
+          colliders = hull_colliders, keep_r = 16 },
+        { model = "derelict", x = -58, y = -44, z = -168, scale = 5.0, rot = 1.7,
+          colliders = hull_colliders, keep_r = 16 },
+        { model = "derelict", x = 205, y = 18, z = 30, scale = 4.2, rot = 2.8,
+          colliders = hull_colliders, keep_r = 16 },
+    }
+    local keep = build_keep(rings, path, beacons, pickups, {
+        { 0, 0, 0, 62 }, { -135, 30, -70, 46 },
+    })
+    M.LAYOUTS.graveyard = {
+        id = "graveyard",
+        theme = "miasma",
+        station = { x = 0, y = 0, z = 0, core_radius = 16.0 },
+        hollow = { x = -135, y = 30, z = -70, scale = 24.0 },
+        asteroids = gen_field(5150, 12, 9, 22, 80, 320, keep, 24, { 2, 4, 5 }),
+        props = props,
+        beacons = beacons,
+        pickups = pickups,
+        spawns = STD_SPAWNS,
+        rings = rings,
+        escort_path = path,
+        wave_spawns = WAVE_SPAWNS,
+    }
+end
+
+-- =================================================================== NEXUS
+-- Precursor jump-gate crossroads: four colossal gates frame the arena, alien
+-- monoliths drift between them, and the race loop threads the gate apertures.
+do
+    local rings = ring_loop(0, 0, 0, 172, 172, 6, 12, 0.0, 0.0)
+    local path = { { 0, 0, 172 }, { 172, 0, 0 }, { 0, 0, -172 }, { -172, 0, 0 }, { 0, 0, 172 } }
+    local beacons = {
+        { id = "A", x = 0, y = 60, z = 0, radius = 22 },
+        { id = "B", x = 0, y = 0, z = 172, radius = 22 },
+        { id = "C", x = 0, y = 0, z = -172, radius = 22 },
+    }
+    local pickups = {
+        { kind = "repair", x = -80, y = 0, z = 0, radius = 9.0, respawn = 18.0 },
+        { kind = "charge", x = 80, y = 0, z = 0, radius = 9.0, respawn = 18.0 },
+        { kind = "repair", x = 0, y = -55, z = 0, radius = 9.0, respawn = 18.0 },
+    }
+    local gate_collider = { kind = "torus", major_r = 4.6, minor_r = 0.52 }
+    local gate_collider_x = { kind = "torus", major_r = 4.6, minor_r = 0.52, ax = 1, az = 0 }
+    local props = {
+        { model = "gate", x = 0, y = 0, z = 172, scale = 4.2, rot = 0.0,
+          collider = gate_collider, keep_always = true },
+        { model = "gate", x = 0, y = 0, z = -172, scale = 4.2, rot = 0.0,
+          collider = gate_collider, keep_always = true },
+        { model = "gate", x = 172, y = 0, z = 0, scale = 4.2, rot = math.pi * 0.5,
+          collider = gate_collider_x, keep_always = true },
+        { model = "gate", x = -172, y = 0, z = 0, scale = 4.2, rot = math.pi * 0.5,
+          collider = gate_collider_x, keep_always = true },
+        { model = "monolith", x = -78, y = 32, z = 62, scale = 7.0, rot = 0.4,
+          collider = { r = 1.5 }, keep_r = 10 },
+        { model = "monolith", x = 84, y = -28, z = -64, scale = 6.0, rot = 2.2,
+          collider = { r = 1.5 }, keep_r = 10 },
+        { model = "monolith", x = 0, y = 78, z = 0, scale = 5.0, rot = 1.0,
+          collider = { r = 1.5 }, keep_r = 10 },
+    }
+    local keep = build_keep(rings, path, beacons, pickups, {
+        { 0, 0, 0, 58 }, { 0, 0, 172, 36 }, { 0, 0, -172, 36 },
+        { 172, 0, 0, 36 }, { -172, 0, 0, 36 }, { 0, 78, 0, 28 },
+    })
+    M.LAYOUTS.nexus = {
+        id = "nexus",
+        theme = "abyss",
+        station = { x = 0, y = 0, z = 0, core_radius = 15.0 },
+        hollow = nil,
+        asteroids = gen_field(9091, 10, 12, 26, 100, 330, keep, 26, { 2, 3, 5 }),
+        props = props,
+        beacons = beacons,
+        pickups = pickups,
+        spawns = STD_SPAWNS,
+        rings = rings,
+        escort_path = path,
+        wave_spawns = WAVE_SPAWNS,
+    }
+end
+
+-- Visual themes per campaign sector. Each sector gets a distinct deep-space
+-- gradient, nebula colour, sun tint, planet-limb atmosphere and speed dust.
+--  * kepler  — Sector 1 Kepler Verge: deep blue-teal.
+--  * ion     — Sector 2 Asteroid Rift: cold indigo with icy crystal light.
+--  * crimson — Sector 3 Nebula Core: saturated purple-magenta ion storm.
+--  * void    — Sector 4 Void Core: anxious amber-orange dreadnought graveyard.
 M.THEMES = {
-    kepler = { clear = { 0.020, 0.045, 0.060 }, stars = { 0.85, 1.0, 0.95, 1.0 }, dust = { 0.70, 1.0, 0.90 } },
-    ion = { clear = { 0.025, 0.035, 0.075 }, stars = { 0.85, 0.92, 1.0, 1.0 }, dust = { 0.72, 0.88, 1.0 } },
-    crimson = { clear = { 0.075, 0.022, 0.045 }, stars = { 1.0, 0.78, 0.82, 1.0 }, dust = { 1.0, 0.70, 0.75 } },
-    void = { clear = { 0.030, 0.012, 0.050 }, stars = { 0.86, 0.72, 1.0, 1.0 }, dust = { 0.85, 0.70, 1.0 } },
+    kepler = {
+        clear = { 0.012, 0.042, 0.058 }, stars = { 0.88, 1.0, 0.97, 1.0 },
+        dust = { 0.66, 1.0, 0.90 }, nebula = { 0.20, 0.86, 0.80 },
+        planet = { 0.30, 0.82, 0.95 }, sun = { 1.35, 1.18, 0.92 }, sky_rot = 2.01,
+    },
+    ion = {
+        clear = { 0.014, 0.022, 0.068 }, stars = { 0.82, 0.90, 1.0, 1.0 },
+        dust = { 0.70, 0.84, 1.0 }, nebula = { 0.30, 0.44, 1.0 },
+        planet = { 0.52, 0.74, 1.0 }, sun = { 1.08, 1.26, 1.48 }, sky_rot = 2.08,
+    },
+    crimson = {
+        clear = { 0.074, 0.010, 0.056 }, stars = { 1.0, 0.76, 0.95, 1.0 },
+        dust = { 0.96, 0.58, 0.96 }, nebula = { 1.0, 0.20, 0.76 },
+        planet = { 0.96, 0.34, 0.86 }, sun = { 1.52, 0.84, 1.26 }, sky_rot = 1.94,
+    },
+    void = {
+        clear = { 0.060, 0.026, 0.010 }, stars = { 1.0, 0.86, 0.70, 1.0 },
+        dust = { 1.0, 0.70, 0.40 }, nebula = { 1.0, 0.44, 0.11 },
+        planet = { 1.0, 0.62, 0.22 }, sun = { 1.62, 1.06, 0.54 }, sky_rot = 2.14,
+    },
+    -- Location themes for the wider arena roster.
+    cryo = {
+        clear = { 0.018, 0.048, 0.076 }, stars = { 0.84, 0.95, 1.0, 1.0 },
+        dust = { 0.70, 0.92, 1.0 }, nebula = { 0.34, 0.70, 1.0 },
+        planet = { 0.58, 0.88, 1.0 }, sun = { 1.18, 1.36, 1.58 }, sky_rot = 2.22,
+    },
+    ember = {
+        clear = { 0.062, 0.026, 0.010 }, stars = { 1.0, 0.82, 0.62, 1.0 },
+        dust = { 1.0, 0.62, 0.26 }, nebula = { 1.0, 0.36, 0.07 },
+        planet = { 1.0, 0.52, 0.18 }, sun = { 1.72, 0.94, 0.42 }, sky_rot = 1.88,
+    },
+    miasma = {
+        clear = { 0.018, 0.050, 0.034 }, stars = { 0.74, 1.0, 0.82, 1.0 },
+        dust = { 0.54, 1.0, 0.64 }, nebula = { 0.24, 1.0, 0.44 },
+        planet = { 0.42, 0.94, 0.54 }, sun = { 1.08, 1.52, 0.98 }, sky_rot = 1.97,
+    },
+    abyss = {
+        clear = { 0.034, 0.012, 0.060 }, stars = { 0.88, 0.72, 1.0, 1.0 },
+        dust = { 0.70, 0.50, 1.0 }, nebula = { 0.60, 0.18, 1.0 },
+        planet = { 0.70, 0.40, 1.0 }, sun = { 1.36, 0.80, 1.76 }, sky_rot = 2.06,
+    },
 }
 
 function M.get_layout(id)

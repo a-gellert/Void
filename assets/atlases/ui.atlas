@@ -43,6 +43,39 @@ images {
 images {
   image: "/assets/ui/dot.png"
 }
+images {
+  image: "/assets/ui/icon_bolt.png"
+}
+images {
+  image: "/assets/ui/icon_rocket.png"
+}
+images {
+  image: "/assets/ui/icon_dome.png"
+}
+images {
+  image: "/assets/ui/icon_gear.png"
+}
+images {
+  image: "/assets/ui/icon_dash.png"
+}
+images {
+  image: "/assets/ui/icon_fire.png"
+}
+images {
+  image: "/assets/ui/icon_fullscreen.png"
+}
+images {
+  image: "/assets/ui/icon_sound.png"
+}
+images {
+  image: "/assets/ui/icon_muted.png"
+}
+images {
+  image: "/assets/ui/icon_rotate.png"
+}
+images {
+  image: "/assets/ui/speed_lines.png"
+}
 margin: 2
 extrude_borders: 2
 inner_padding: 0

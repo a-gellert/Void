@@ -14,6 +14,7 @@ local modules_db = require("data.modules_db")
 local math3d = require("modules.math3d")
 local audio = require("modules.audio")
 local poki = require("modules.poki")
+local web_overlay = require("modules.web_overlay")
 
 local H = {
     TOUCH = hash("touch"), TOUCH_MULTI = hash("touch_multi"), PAUSE = hash("pause"),
@@ -30,6 +31,24 @@ local MOUSE_MAX_STEP = 90        -- clamp single-event jumps (cursor re-entering
 local EDGE_RATE = 1.7            -- rad/s aim rotation while an uncaptured cursor rests at the screen edge
 local EDGE_ZONE = 0.04
 
+-- Reticle reads white in neutral flight and neon green when a target is locked.
+local RETICLE_NEUTRAL = vmath.vector4(0.98, 1.0, 1.0, 0.88)
+local RETICLE_LOCK = vmath.vector4(0.26, 1.0, 0.55, 0.96)
+local CD_DARK = vmath.vector4(0.02, 0.04, 0.08, 0.72)
+local TOUCH_PASSIVE_ALPHA = 0.35
+local TOUCH_FLASH_TIME = 0.18
+
+local function is_mobile_platform()
+    if html5 and html5.run then
+        local ok, mobile = pcall(html5.run,
+            "(function(){var u=navigator.userAgent||'';return /Android|iPhone|iPad|iPod|Mobile/i.test(u)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);})()")
+        if ok and mobile == "true" then return true end
+    end
+    local info = sys.get_sys_info()
+    local name = string.lower((info and info.system_name) or "")
+    return name == "android" or name == "ios" or name == "iphone os" or name == "ipados"
+end
+
 local function mouse_locked()
     return window.get_mouse_lock and window.get_mouse_lock() or false
 end
@@ -38,7 +57,7 @@ local N_MARKERS = 12
 local N_ARROWS = 8
 local N_BLIPS = 26
 local RADAR_R = 100
-local RADAR_RANGE = 260
+local RADAR_RANGE = 390
 
 local tmp_pos = vmath.vector3()
 local tmp_scale = vmath.vector3(1, 1, 1)
@@ -67,18 +86,122 @@ local function set_scale(node, s)
     gui.set_scale(node, tmp_scale)
 end
 
+local function set_alpha(node, color, a)
+    ui.set_alpha_color(node, color, a)
+end
+
+-- Touch buttons are translucent while idle (35 %) and flash to full opacity on
+-- press. No key-cap text is visible on phones: icons carry the meaning.
+local function style_action(b, alpha, icon_color)
+    set_alpha(b.node, b.color, alpha)
+    set_alpha(b.cd, CD_DARK, alpha)
+    if b.icon then set_alpha(b.icon, icon_color or ui.C_WHITE, math.min(1, alpha + 0.20)) end
+    if b.lbl then set_alpha(b.lbl, ui.C_WHITE, alpha) end
+    if b.key then set_alpha(b.key, ui.C_DIM, alpha) end
+end
+
+local function icon_button(self, parent, x, y, w, h, bg_color, sprite, on_click)
+    local node = ui.box(parent, x, y, w, h, bg_color or ui.C_BG, "panel_rounded")
+    local icon = ui.box(node, 0, 0, math.min(w, h) * 0.48, math.min(w, h) * 0.48, ui.C_WHITE, sprite)
+    self.druid:new_button(node, function()
+        audio.play("ui_click", 0.45)
+        if on_click then on_click() end
+    end)
+    return node, icon
+end
+
 -- ===================================================================== BUILD
-local function make_action(self, id, x, y, size, color, label, keyhint)
+local function make_action(self, id, x, y, size, color, label, keyhint, icon_sprite)
     local node = ui.box(self.root, x, y, size, size, color, "btn_circle")
     gui.set_clipping_mode(node, gui.CLIPPING_MODE_STENCIL)
-    local cd = ui.box(node, 0, -size * 0.5, size, size, vmath.vector4(0.02, 0.04, 0.08, 0.72))
+    local cd = ui.box(node, 0, -size * 0.5, size, size, CD_DARK)
     gui.set_pivot(cd, gui.PIVOT_S)
-    local lbl = ui.text(node, 0, keyhint and 8 or 0, label, size > 130 and 0.46 or 0.36, ui.C_WHITE)
-    local key = ui.text(node, 0, -size * 0.26, keyhint or "", 0.28, ui.C_DIM)
-    local b = { id = id, node = node, cd = cd, lbl = lbl, key = key, size = size, color = color, base = label }
+    local icon = ui.box(node, 0, label == "" and 0 or size * 0.10, size * 0.36, size * 0.36, ui.C_WHITE,
+        icon_sprite or "dot")
+    local lbl = ui.text(node, 0, -size * 0.29, label, size > 130 and 0.34 or 0.27, ui.C_WHITE)
+    local key = ui.text(node, 0, -size * 0.40, keyhint or "", 0.24, ui.C_DIM)
+    local b = {
+        id = id, node = node, cd = cd, icon = icon, lbl = lbl, key = key,
+        size = size, color = color, base = label, icon_base = icon_sprite or "dot",
+    }
     self.actions[id] = b
     self.action_list[#self.action_list + 1] = b
     return b
+end
+
+local function register_safe_node(self, node, x, y, left, top, right, bottom)
+    self.safe_nodes[#self.safe_nodes + 1] = {
+        node = node, x = x, y = y,
+        l = left or 0, t = top or 0, r = right or 0, b = bottom or 0,
+    }
+end
+
+local function apply_safe_layout(self)
+    local s = self.safe
+    if not s then return end
+    for i = 1, #self.safe_nodes do
+        local e = self.safe_nodes[i]
+        set_pos(e.node, e.x + s.l * e.l - s.r * e.r, e.y + s.b * e.b - s.t * e.t)
+    end
+end
+
+local function refresh_safe_area(self)
+    -- Web: CSS env(safe-area-inset-*), measured in CSS pixels.
+    if html5 then
+        local info = web_overlay.get_safe_insets()
+        if info and info.w > 0 and info.h > 0 then
+            self.safe.l = math.min(160, math.max(0, info.l / info.w * 1920))
+            self.safe.r = math.min(160, math.max(0, info.r / info.w * 1920))
+            self.safe.t = math.min(120, math.max(0, info.t / info.h * 1080))
+            self.safe.b = math.min(120, math.max(0, info.b / info.h * 1080))
+            apply_safe_layout(self)
+            return
+        end
+    end
+    -- Native: engine safe-area API.
+    if not window.get_safe_area then return end
+    local w, h = window.get_size()
+    local sa = window.get_safe_area()
+    if not sa or w <= 0 or h <= 0 then return end
+    self.safe.l = math.min(160, math.max(0, (sa.inset_left or 0) / w * 1920))
+    self.safe.r = math.min(160, math.max(0, (sa.inset_right or 0) / w * 1920))
+    self.safe.t = math.min(120, math.max(0, (sa.inset_top or 0) / h * 1080))
+    self.safe.b = math.min(120, math.max(0, (sa.inset_bottom or 0) / h * 1080))
+    apply_safe_layout(self)
+end
+
+local function screen_is_portrait()
+    if html5 and html5.run then
+        local ok, res = pcall(html5.run, "(window.innerHeight>window.innerWidth)?'1':'0'")
+        if ok then return res == "1" end
+    end
+    local w, h = window.get_size()
+    return h > w
+end
+
+local function update_orientation(self)
+    if not self.orient then return end
+    local portrait = self.mobile and screen_is_portrait()
+    if portrait == self.portrait then return end
+    self.portrait = portrait
+    gui.set_enabled(self.orient.root, portrait)
+    web_overlay.set_portrait(portrait, i18n.t("rotate_device"), i18n.t("rotate_device_hint"))
+    if portrait and self.visible then
+        local m = match_controller.get_state()
+        if m.active and not m.finished and not m.paused then
+            self.set_pause(self, true)
+        end
+    end
+end
+
+local function refresh_web_buttons(self)
+    if not self.icon_mute then return end
+    local muted = progress.settings().muted
+    gui.play_flipbook(self.icon_mute, muted and "icon_muted" or "icon_sound")
+    gui.set_color(self.icon_mute, muted and ui.C_CORAL or ui.C_WHITE)
+    if self.icon_fs then
+        gui.set_color(self.icon_fs, html5 and ui.C_WHITE or ui.C_DARK)
+    end
 end
 
 local function build(self)
@@ -90,6 +213,8 @@ local function build(self)
 
     -- Hurt / low hull vignette
     self.vignette = ui.box(self.root, 960, 540, 1920, 1080, vmath.vector4(1, 0.1, 0.12, 0), "vignette")
+    -- Radial speed streaks for boost / dash (kept behind the HUD widgets)
+    self.speed_lines = ui.box(self.root, 960, 540, 1920, 1080, vmath.vector4(1, 1, 1, 0), "speed_lines")
 
     -- World markers (ships, structures) with mini bars
     self.markers = {}
@@ -150,10 +275,12 @@ local function build(self)
     gui.set_enabled(self.lock_ring, false)
     self.lead_pip = ui.box(self.root, 960, 540, 30, 30, ui.C_GOLD, "lead_pip")
     gui.set_enabled(self.lead_pip, false)
-    self.kill_popup = ui.text(self.root, 960, 640, "", 0.7, ui.C_GOLD)
+    -- Kill confirm floats up from the bottom of the safe combat circle.
+    self.kill_popup = ui.text(self.root, 960, 270, "", 0.66, ui.C_GOLD)
     gui.set_enabled(self.kill_popup, false)
 
-    -- Top: score bar + objective + boss/protect bar
+    -- Top third: score bar + objective + boss/protect + hint + banner.
+    -- The central 200 px battle focus stays free of system text.
     self.top_bar = ui.box(self.root, 960, 1030, 600, 64, ui.C_BG, "panel_rounded")
     self.txt_score_t1 = ui.text(self.top_bar, -190, -2, "0", 0.74, ui.C_AQUA)
     self.txt_timer = ui.text(self.top_bar, 0, -2, "00:00", 0.7, ui.C_WHITE)
@@ -165,12 +292,13 @@ local function build(self)
     self.big_bar_lbl = ui.text(self.big_bar, 0, 9, "", 0.34, ui.C_AMBER)
     self.big_bar_bg, self.big_bar_fill = ui.bar(self.big_bar, 0, -8, 560, 9, ui.C_CORAL)
 
-    self.hint_bg = ui.box(self.root, 960, 850, 980, 54, ui.C_BG, "panel_rounded")
-    self.txt_hint = ui.text(self.hint_bg, 0, 0, "", 0.44, ui.C_GOLD)
-    self.missile_warn_bg = ui.box(self.root, 960, 780, 720, 46, vmath.vector4(0.32, 0.06, 0.08, 0.88), "panel_rounded")
-    self.txt_missile_warn = ui.text(self.missile_warn_bg, 0, 0, "", 0.44, ui.C_GOLD)
+    self.hint_bg = ui.box(self.root, 960, 846, 980, 52, ui.C_BG, "panel_rounded")
+    self.txt_hint = ui.text(self.hint_bg, 0, 0, "", 0.42, ui.C_GOLD)
+    -- Missile warning shares the hint slot: one clear danger line, never at the reticle.
+    self.missile_warn_bg = ui.box(self.root, 960, 846, 820, 46, vmath.vector4(0.32, 0.06, 0.08, 0.88), "panel_rounded")
+    self.txt_missile_warn = ui.text(self.missile_warn_bg, 0, 0, "", 0.42, ui.C_GOLD)
     gui.set_enabled(self.missile_warn_bg, false)
-    self.banner = ui.text(self.root, 960, 700, "", 0.9, ui.C_GOLD)
+    self.banner = ui.text(self.root, 960, 782, "", 0.82, ui.C_GOLD)
     gui.set_enabled(self.banner, false)
 
     -- Kill feed (top right)
@@ -202,8 +330,32 @@ local function build(self)
     self.msl_cd = ui.text(self.status, 185, -44, "", 0.28, ui.C_DIM, gui.PIVOT_E)
     self.txt_status_hint = ui.text(self.status, 0, -72, "", 0.26, ui.C_DIM)
 
-    -- Radar (bottom centre)
-    self.radar = ui.box(self.root, 225, 338, 210, 210, vmath.vector4(0.25, 0.75, 0.85, 0.85), "radar")
+    -- Desktop systems strip: compact module / missile readiness above the bars.
+    -- On touch this is hidden; the ergonomic button fan carries the same info.
+    self.sys_panel = ui.box(self.root, 225, 252, 410, 62, ui.C_BG, "panel_rounded")
+    self.sys_title = ui.text(self.sys_panel, -185, 23, i18n.t("systems"), 0.22, ui.C_DIM, gui.PIVOT_W)
+    self.sys = {}
+    local sys_defs = {
+        { id = "dash", sprite = "icon_dash", key = "SPACE" },
+        { id = "missile", sprite = "icon_rocket", key = "F" },
+        { id = "mod1", sprite = "icon_gear", key = "Q" },
+        { id = "mod2", sprite = "icon_gear", key = "E" },
+    }
+    for i, def in ipairs(sys_defs) do
+        local x = -135 + (i - 1) * 92
+        local chip = ui.box(self.sys_panel, x, -9, 84, 40, ui.C_CARD, "panel_rounded")
+        local ic = ui.box(chip, -24, 4, 22, 22, ui.C_WHITE, def.sprite)
+        local key = ui.text(chip, -8, 12, def.key, 0.22, ui.C_DIM, gui.PIVOT_W)
+        local lbl = ui.text(chip, -8, -2, "", 0.22, ui.C_WHITE, gui.PIVOT_W)
+        local bar_bg, bar = ui.bar(chip, 0, -14, 72, 4, ui.C_AQUA)
+        self.sys[def.id] = {
+            node = chip, icon = ic, key = key, lbl = lbl, bar_bg = bar_bg, bar = bar,
+            keytext = def.key, base_sprite = def.sprite,
+        }
+    end
+
+    -- Radar (bottom left, above the systems strip)
+    self.radar = ui.box(self.root, 225, 388, 210, 210, vmath.vector4(0.25, 0.75, 0.85, 0.85), "radar")
     self.radar_me = ui.box(self.radar, 0, 0, 16, 16, ui.C_WHITE, "arrow_up")
     self.blips = {}
     for i = 1, N_BLIPS do
@@ -212,15 +364,27 @@ local function build(self)
         self.blips[i] = b
     end
 
-    -- Action buttons (custom multi-touch picking)
+    -- Action buttons. These live only on touch: an arc under the right thumb.
+    -- On mouse / gamepad they are hidden and the desktop systems strip is used.
     self.actions = {}
     self.action_list = {}
-    make_action(self, "dash", 1770, 128, 150, ui.C_AQUA, i18n.t("dash"), "SPACE")
-    make_action(self, "missile", 1610, 96, 112, ui.C_AMBER, i18n.t("missile_short"), "F / RMB")
-    make_action(self, "boost", 1470, 96, 112, ui.C_ENERGY, i18n.t("boost"), "SHIFT")
-    make_action(self, "mod1", 1620, 250, 116, ui.C_ELEV, "M1", "Q")
-    make_action(self, "mod2", 1790, 290, 116, ui.C_ELEV, "M2", "E")
-    make_action(self, "fire", 1700, 470, 150, ui.C_CORAL, i18n.t("fire"), "")
+    -- Two overlapping thumb arcs: primary fire on the inner arc, utility on the
+    -- outer fan. Radii are tuned so no circles overlap on a 720p phone.
+    self.action_layout = {
+        fire = { x = 1700, y = 300, size = 170 },
+        boost = { x = 1560, y = 220, size = 120 },
+        missile = { x = 1590, y = 420, size = 120 },
+        dash = { x = 1790, y = 480, size = 112 },
+        mod1 = { x = 1460, y = 340, size = 108 },
+        mod2 = { x = 1480, y = 500, size = 108 },
+    }
+    local L = self.action_layout
+    make_action(self, "dash", L.dash.x, L.dash.y, L.dash.size, ui.C_AQUA, "", "SPACE", "icon_dash")
+    make_action(self, "missile", L.missile.x, L.missile.y, L.missile.size, ui.C_AMBER, "", "F", "icon_rocket")
+    make_action(self, "boost", L.boost.x, L.boost.y, L.boost.size, ui.C_ENERGY, "", "SHIFT", "icon_bolt")
+    make_action(self, "mod1", L.mod1.x, L.mod1.y, L.mod1.size, ui.C_ELEV, "", "Q", "icon_gear")
+    make_action(self, "mod2", L.mod2.x, L.mod2.y, L.mod2.size, ui.C_ELEV, "", "E", "icon_gear")
+    make_action(self, "fire", L.fire.x, L.fire.y, L.fire.size, ui.C_CORAL, "", "", "icon_fire")
 
     -- Touch stick
     self.stick_base = ui.box(self.root, 260, 300, 200, 200, vmath.vector4(1, 1, 1, 0.3), "stick_base")
@@ -228,10 +392,24 @@ local function build(self)
     gui.set_enabled(self.stick_base, false)
 
     -- Respawn
-    self.respawn_box = ui.box(self.root, 960, 600, 520, 110, ui.C_BG, "panel_rounded")
+    self.respawn_box = ui.box(self.root, 960, 270, 520, 110, ui.C_BG, "panel_rounded")
     self.txt_respawn = ui.text(self.respawn_box, 0, 18, "", 0.62, ui.C_CORAL)
     self.txt_killedby = ui.text(self.respawn_box, 0, -24, "", 0.38, ui.C_DIM)
     gui.set_enabled(self.respawn_box, false)
+
+    -- Web controls: fullscreen + mute sit beside the pause button.
+    self.node_fs, self.icon_fs = icon_button(self, self.root, 1674, 1028, 64, 54, ui.C_BG, "icon_fullscreen", function()
+        if not html5 then return end
+        html5.run("(function(){var d=document;var e=document.getElementById('app-container')||document.getElementById('canvas');if(!d.fullscreenElement&&!d.webkitFullscreenElement){(e.requestFullscreen||e.webkitRequestFullscreen).call(e);}else{(d.exitFullscreen||d.webkitExitFullscreen).call(d);}return true;})()")
+    end)
+    self.node_mute, self.icon_mute = icon_button(self, self.root, 1748, 1028, 64, 54, ui.C_BG, "icon_sound", function()
+        local s = progress.settings()
+        s.muted = not s.muted
+        audio.set_muted(s.muted)
+        progress.save()
+        refresh_web_buttons(self)
+    end)
+    if not html5 then gui.set_enabled(self.node_fs, false) end
 
     -- Pause button
     self.btn_pause, self.node_pause = ui.button(self.druid, self.root, 1858, 1030, 80, 60, "II", ui.C_BG, "panel_rounded",
@@ -353,6 +531,34 @@ local function build(self)
     end, 0.48)
     gui.set_enabled(self.res_backdrop, false)
     self.blocker_res:set_enabled(false)
+
+    -- Portrait gate (mobile web): drawn above pause/results so it always wins.
+    self.orient = ui.orientation_overlay(self.root)
+    ui.set_orientation_text(self.orient, i18n.t("rotate_device"), i18n.t("rotate_device_hint"))
+
+    -- Notch / safe-area anchors (rounded display corners, camera cutouts).
+    self.safe_nodes = {}
+    register_safe_node(self, self.top_bar, 960, 1030, 0.5, 1, 0.5, 0)
+    register_safe_node(self, self.obj_panel, 960, 968, 0.5, 1, 0.5, 0)
+    register_safe_node(self, self.big_bar, 960, 912, 0.5, 1, 0.5, 0)
+    register_safe_node(self, self.hint_bg, 960, 846, 0.5, 1, 0.5, 0)
+    register_safe_node(self, self.missile_warn_bg, 960, 846, 0.5, 1, 0.5, 0)
+    register_safe_node(self, self.banner, 960, 782, 0.5, 1, 0.5, 0)
+    register_safe_node(self, self.respawn_box, 960, 270, 0.5, 0, 0.5, 0)
+    for i = 1, 5 do
+        register_safe_node(self, self.feed_rows[i].row, 1690, 960 - (i - 1) * 38, 0, 1, 1, 0)
+    end
+    register_safe_node(self, self.node_pause, 1858, 1030, 0, 1, 1, 0)
+    register_safe_node(self, self.node_fs, 1674, 1028, 0, 1, 1, 0)
+    register_safe_node(self, self.node_mute, 1748, 1028, 0, 1, 1, 0)
+    register_safe_node(self, self.status, 225, 118, 1, 0, 0, 1)
+    register_safe_node(self, self.sys_panel, 225, 252, 1, 0, 0, 1)
+    register_safe_node(self, self.radar, 225, 388, 1, 0, 0, 1)
+    register_safe_node(self, self.board, 960, 560, 0.5, 0.5, 0.5, 0.5)
+    for _, b in ipairs(self.action_list) do
+        local L = self.action_layout[b.id]
+        if L then register_safe_node(self, b.node, L.x, L.y, 0, 0, 1, 1) end
+    end
 end
 
 -- =============================================================== PAUSE
@@ -548,49 +754,104 @@ local function radar_blip(self, idx, p, pos, color, size)
     return idx + 1
 end
 
+-- Shared readout for touch circles and the desktop systems strip.
+local function action_readout(id, p, m)
+    local set = progress.settings()
+    if id == "dash" then
+        local cd = p.dash_cd or 0
+        local col = (m.missile_warning and cd <= 0.05)
+            and ((math.sin(m.time_elapsed * 16) > 0) and ui.C_GOLD or ui.C_CORAL) or ui.C_AQUA
+        return cd, modules_db.DASH.cooldown, (cd > 0.05) and string.format("%.1f", cd) or "", col, "icon_dash"
+    elseif id == "missile" then
+        if (p.missiles_max or 0) <= 0 then return 0, 1, "", ui.C_DARK, "icon_rocket" end
+        if p.missiles <= 0 then
+            local cd = math.max(0, p.missile_cd or 0)
+            return cd, modules_db.MISSILE.recharge, string.format("%.1f", cd), ui.C_AMBER, "icon_rocket"
+        end
+        return 0, 1, tostring(p.missiles), ui.C_AMBER, "icon_rocket"
+    elseif id == "mod1" or id == "mod2" then
+        local mid = (id == "mod1") and p.mod1 or p.mod2
+        local cfg = modules_db.MODULES[mid]
+        local cd = ((id == "mod1") and p.mod1_cd or p.mod2_cd) or 0
+        local col = ui.C_ELEV
+        if cfg and cfg.color then
+            tmp_col.x, tmp_col.y, tmp_col.z = cfg.color[1], cfg.color[2], cfg.color[3]
+            col = tmp_col
+        end
+        local sprite = (mid == "energydome") and "icon_dome" or "icon_gear"
+        return cd, cfg and cfg.cooldown or 1, (cd > 0.05) and string.format("%.1f", cd) or "", col, sprite
+    elseif id == "boost" then
+        local cd = 1 - p.energy / math.max(1, p.max_energy)
+        return cd, 1, "", p.boosting and ui.C_GOLD or ui.C_ENERGY, "icon_bolt"
+    elseif id == "fire" then
+        local hot = input_state.fire or (set.autofire and p.locked_target)
+        return 0, 1, "", hot and ui.C_GOLD or ui.C_CORAL, "icon_fire"
+    end
+    return 0, 1, "", ui.C_WHITE, "dot"
+end
+
+local update_desktop_systems
+
 local function update_actions(self, p, m)
     local touch = input_state.device == "touch"
-    local pad = input_state.device == "gamepad"
-    local set = progress.settings()
     for _, b in ipairs(self.action_list) do
-        local cd, cd_max, label = 0, 1, b.base
         local enabled = true
-        if b.id == "dash" then
-            cd, cd_max = p.dash_cd, modules_db.DASH.cooldown
-            if m.missile_warning and cd <= 0 then
-                gui.set_color(b.node, (math.sin(m.time_elapsed * 16) > 0) and ui.C_GOLD or ui.C_CORAL)
-            else
-                gui.set_color(b.node, b.color)
+        if b.id == "missile" then enabled = (p.missiles_max or 0) > 0 end
+        local visible = touch and p.alive and enabled
+        gui.set_enabled(b.node, visible)
+        gui.set_enabled(b.key, false) -- pictograms only on touch
+        if visible then
+            local cd, cd_max, text, icon_color, sprite = action_readout(b.id, p, m)
+            if b.current_sprite ~= sprite then
+                b.current_sprite = sprite
+                gui.play_flipbook(b.icon, sprite)
             end
-        elseif b.id == "mod1" or b.id == "mod2" then
-            local id = (b.id == "mod1") and p.mod1 or p.mod2
-            local cfg = modules_db.MODULES[id]
-            cd = (b.id == "mod1") and p.mod1_cd or p.mod2_cd
-            cd_max = cfg and cfg.cooldown or 1
-            label = id and i18n.t("mod_" .. id) or "-"
-            local col = cfg and cfg.color
-            if col then
-                tmp_col.x, tmp_col.y, tmp_col.z, tmp_col.w = col[1] * 0.55, col[2] * 0.55, col[3] * 0.55, 0.95
-                gui.set_color(b.node, tmp_col)
+            if (m.charge_glow or 0) > 0.01 and math.sin(m.time_elapsed * 14.0) > -0.2 then
+                icon_color = ui.C_WHITE
             end
-        elseif b.id == "missile" then
-            enabled = (p.missiles_max or 0) > 0
-            if p.missiles <= 0 then cd, cd_max = p.missile_cd, modules_db.MISSILE.recharge end
-            label = i18n.t("missile_short") .. " " .. tostring(p.missiles)
-        elseif b.id == "boost" then
-            enabled = true
-            cd = 1 - p.energy / math.max(1, p.max_energy)
-            cd_max = 1
-            gui.set_color(b.node, p.boosting and ui.C_GOLD or b.color)
-        elseif b.id == "fire" then
-            enabled = touch
-            gui.set_color(b.node, (input_state.fire or (set.autofire and p.locked_target)) and ui.C_GOLD or b.color)
+            local flash = self.flash[b.id] or 0
+            local held = (self.held[b.id] ~= nil) or (b.id == "fire" and (self.mouse_fire or input_state.fire))
+            local alpha = (flash > 0 or held) and 1.0 or TOUCH_PASSIVE_ALPHA
+            style_action(b, alpha, icon_color)
+            local pop = 1.0
+            if flash > 0 then pop = 1.0 + 0.10 * (flash / TOUCH_FLASH_TIME) end
+            set_scale(b.node, pop)
+            tmp_scale.x, tmp_scale.y = 1, math.max(0.001, math.min(1, cd / math.max(0.01, cd_max)))
+            gui.set_scale(b.cd, tmp_scale)
+            gui.set_text(b.lbl, text)
+            ui.set_alpha_color(b.lbl, (text ~= "") and ui.C_WHITE or ui.C_DIM, alpha)
         end
-        gui.set_enabled(b.node, enabled and p.alive and (touch or b.id ~= "fire"))
-        tmp_scale.x, tmp_scale.y = 1, math.max(0.001, math.min(1, cd / math.max(0.01, cd_max)))
-        gui.set_scale(b.cd, tmp_scale)
-        gui.set_text(b.lbl, (cd > 0.05 and b.id ~= "boost" and b.id ~= "missile") and string.format("%.1f", cd) or label)
-        gui.set_text(b.key, (touch or pad) and "" or b.keytext or gui.get_text(b.key))
+    end
+    update_desktop_systems(self, p, m, touch)
+end
+
+-- Compact left-bottom module / missile status used whenever the touch fan is hidden.
+function update_desktop_systems(self, p, m, touch)
+    if not self.sys_panel then return end
+    gui.set_enabled(self.sys_panel, not touch)
+    if touch or not p then return end
+    local glow = m.charge_glow or 0
+    for id, chip in pairs(self.sys) do
+        gui.set_enabled(chip.node, p.alive)
+        local cd, cd_max, text, icon_color, sprite = action_readout(id, p, m)
+        if chip.current_sprite ~= sprite then
+            chip.current_sprite = sprite
+            gui.play_flipbook(chip.icon, sprite)
+        end
+        local col = icon_color
+        if glow > 0.01 then
+            local pulse = 0.55 + 0.45 * math.sin(m.time_elapsed * 11.0)
+            tmp_col.x, tmp_col.y, tmp_col.z, tmp_col.w = 1.0, 0.86, 0.42, 1.0
+            col = tmp_col
+            gui.set_color(chip.node, (pulse > 0.5) and ui.C_ELEV or ui.C_CARD)
+        else
+            gui.set_color(chip.node, ui.C_CARD)
+        end
+        gui.set_color(chip.icon, col)
+        gui.set_text(chip.lbl, text)
+        local ready = 1.0 - math.max(0, math.min(1, cd / math.max(0.01, cd_max)))
+        ui.set_bar(chip.bar, ready)
+        gui.set_color(chip.bar, (ready >= 0.999) and ui.C_GREEN or ui.C_AQUA)
     end
 end
 
@@ -643,7 +904,7 @@ local function update_hud(self, m, dt)
         gui.set_enabled(self.big_bar, false)
     end
 
-    -- Hint
+    -- Hint (the missile warning takes over this top-third slot)
     local hint = m.hint
     gui.set_enabled(self.hint_bg, hint ~= nil)
     if hint then gui.set_text(self.txt_hint, i18n.t(device_key(hint.key))) end
@@ -667,6 +928,7 @@ local function update_hud(self, m, dt)
 
     -- Missile warning
     local warn = m.missile_warning and p and p.alive
+    if warn then gui.set_enabled(self.hint_bg, false) end
     gui.set_enabled(self.missile_warn_bg, warn)
     if warn then
         local flash = 0.5 + 0.5 * math.sin(m.time_elapsed * 16.0)
@@ -699,6 +961,15 @@ local function update_hud(self, m, dt)
 
     if not p then return end
 
+    -- Boost / dash speed streaks (subtle radial lines that sell the surge).
+    local sl = p.alive and (p.dash_visual or 0) or 0
+    gui.set_enabled(self.speed_lines, sl > 0.02)
+    if sl > 0.02 then
+        ui.set_alpha_color(self.speed_lines, ui.C_WHITE, math.min(0.26, sl * 0.30))
+        set_scale(self.speed_lines, 1.02 + sl * 0.03 + 0.005 * math.sin(m.time_elapsed * 24.0))
+        gui.set_rotation(self.speed_lines, vmath.vector3(0, 0, math.sin(m.time_elapsed * 2.4) * 2.0))
+    end
+
     -- Status panel
     ui.set_bar(self.sh_fill, p.max_shield > 0 and p.shield / p.max_shield or 0)
     local hp = p.hull / math.max(1, p.max_hull)
@@ -706,10 +977,23 @@ local function update_hud(self, m, dt)
     gui.set_color(self.hp_fill, hp < 0.3 and ui.C_CORAL or ui.C_GREEN)
     ui.set_bar(self.en_fill, p.energy / math.max(1, p.max_energy))
     gui.set_color(self.en_fill, p.boosting and ui.C_GOLD or ui.C_ENERGY)
+    local glow = m.charge_glow or 0
+    local glow_on = glow > 0.01 and (math.sin(m.time_elapsed * 14.0) > -0.2)
+    if glow_on then
+        gui.set_color(self.sh_fill, ui.C_WHITE)
+        gui.set_color(self.en_fill, ui.C_WHITE)
+    else
+        gui.set_color(self.sh_fill, ui.C_SHIELD)
+        gui.set_color(self.en_fill, p.boosting and ui.C_GOLD or ui.C_ENERGY)
+    end
     for i = 1, 4 do
         local pip = self.msl_pips[i]
         gui.set_enabled(pip, i <= p.missiles_max)
-        gui.set_color(pip, i <= p.missiles and ui.C_AMBER or ui.C_DARK)
+        if glow_on and i <= p.missiles then
+            gui.set_color(pip, ui.C_WHITE)
+        else
+            gui.set_color(pip, i <= p.missiles and ui.C_AMBER or ui.C_DARK)
+        end
     end
     gui.set_text(self.msl_cd, (p.missiles < p.missiles_max) and string.format("%.1f", math.max(0, p.missile_cd)) or "")
     gui.set_text(self.txt_meta, string.format("%s T%d  •  %s %d", i18n.t("ship_" .. p.ship_id), p.tier, i18n.t("kills"), m.stats.kills))
@@ -775,12 +1059,12 @@ local function update_hud(self, m, dt)
         local lx, ly, lf = camera_rig.world_to_screen(lp.x, lp.y, lp.z)
         gui.set_enabled(self.lead_pip, lf and lt.vel ~= nil)
         if lf then set_pos(self.lead_pip, lx, ly) end
-        gui.set_color(self.reticle, ui.C_CORAL)
+        -- Locked reticle: neon green, unmistakable against any nebula.
+        gui.set_color(self.reticle, RETICLE_LOCK)
     else
         gui.set_enabled(self.lock_ring, false)
         gui.set_enabled(self.lead_pip, false)
-        tmp_col.x, tmp_col.y, tmp_col.z, tmp_col.w = 0.15, 0.78, 0.85, 0.55
-        gui.set_color(self.reticle, tmp_col)
+        gui.set_color(self.reticle, RETICLE_NEUTRAL)
     end
     gui.set_enabled(self.reticle, p.alive)
 
@@ -794,11 +1078,12 @@ local function update_hud(self, m, dt)
     else
         gui.set_enabled(self.hit_marker, false)
     end
-    if m.kill_banner_timer > 0 then
+    if m.kill_banner_timer > 0 and p.alive then
         local t = 1.0 - m.kill_banner_timer / 1.3
         gui.set_enabled(self.kill_popup, true)
         gui.set_text(self.kill_popup, i18n.t("kill_plus"))
-        set_pos(self.kill_popup, 960, 630 + t * 40)
+        local kx = 960 + (self.safe.l - self.safe.r) * 0.5
+        set_pos(self.kill_popup, kx, 270 + t * 20)
         ui.set_alpha_color(self.kill_popup, ui.C_GOLD, math.min(1, m.kill_banner_timer / 0.35))
         set_scale(self.kill_popup, 0.7 + math.max(0, 1 - t * 4) * 0.2)
     else
@@ -944,6 +1229,11 @@ function init(self)
     self.keys = {}
     self.gp = { l = 0, r = 0, u = 0, d = 0 }
     self.star_anim = {}
+    self.flash = {}
+    self.safe = { l = 0, r = 0, t = 0, b = 0 }
+    self.mobile = is_mobile_platform()
+    if self.mobile then input_state.device = "touch" end
+    self.portrait = false
     self.toggle_pause = toggle_pause
     self.set_pause = set_pause
     self.refresh_pause = refresh_pause
@@ -952,15 +1242,9 @@ function init(self)
     for _, b in ipairs(self.action_list) do b.keytext = gui.get_text(b.key) end
     self.want_lock = false
     self.had_lock = false
-    -- Browsers only grant pointer lock inside a user gesture: request it from the
-    -- interaction listener (runs inside the JS click / key handler).
-    if html5 and html5.set_interaction_listener then
-        html5.set_interaction_listener(function()
-            if self.want_lock and window.set_mouse_lock and not mouse_locked() then
-                window.set_mouse_lock(true)
-            end
-        end)
-    end
+    refresh_safe_area(self)
+    refresh_web_buttons(self)
+    update_orientation(self)
 end
 
 -- Capture the cursor during active mouse play; pause if the browser drops the capture (Esc).
@@ -1008,6 +1292,15 @@ end
 
 function update(self, dt)
     if self.druid then self.druid:update(dt) end
+    for id, t in pairs(self.flash) do
+        local n = t - dt
+        if n <= 0 then self.flash[id] = nil else self.flash[id] = n end
+    end
+    local muted = progress.settings().muted
+    if muted ~= self.last_muted then
+        self.last_muted = muted
+        refresh_web_buttons(self)
+    end
     if not self.visible then return end
     local m = match_controller.get_state()
     gui.set_enabled(self.node_pause, m.active and not m.finished)
@@ -1080,6 +1373,7 @@ end
 local function touch_pressed(self, id, x, y)
     local b = pick_action(self, x, y)
     if b then
+        self.flash[b.id] = TOUCH_FLASH_TIME
         if b.id == "fire" or b.id == "boost" then
             self.held[b.id] = id
         else
@@ -1112,6 +1406,9 @@ local KEYMAP = nil
 
 function on_input(self, action_id, action)
     if not self.visible then return false end
+    -- The portrait gate is modal: swallow input so a blind tap cannot hit the
+    -- pause menu or action buttons underneath.
+    if self.portrait then return true end
     local m = match_controller.get_state()
     if self.druid and self.druid:on_input(action_id, action) then return true end
     if m.finished then
@@ -1224,6 +1521,29 @@ function on_input(self, action_id, action)
 end
 
 function on_message(self, message_id, message)
+    if message_id == hash("auto_pause") then
+        if self.visible then
+            local m = match_controller.get_state()
+            if m.active and not m.finished and not m.paused then
+                self.set_pause(self, true)
+            end
+        end
+        return
+    end
+    if message_id == hash("orientation_changed") then
+        refresh_safe_area(self)
+        update_orientation(self)
+        return
+    end
+    if message_id == hash("user_interaction") then
+        -- Forwarded from main.script's global html5 interaction listener: the
+        -- JS gesture unlocks WebAudio, and pointer lock may be requested here.
+        audio.on_user_interaction()
+        if self.want_lock and window.set_mouse_lock and not mouse_locked() then
+            window.set_mouse_lock(true)
+        end
+        return
+    end
     if message_id == hash("set_visible") then
         self.visible = message.visible and true or false
         gui.set_enabled(self.root, self.visible)
@@ -1236,11 +1556,21 @@ function on_message(self, message_id, message)
         self.res_shown = nil
         self.star_anim = {}
         self.star_done = {}
+        self.flash = {}
+        self.last_muted = nil
         gui.set_enabled(self.stick_base, false)
         gui.set_enabled(self.pause_backdrop, false)
         self.blocker_pause:set_enabled(false)
         gui.set_enabled(self.res_backdrop, false)
         self.blocker_res:set_enabled(false)
         gui.set_enabled(self.board, false)
+        refresh_safe_area(self)
+        update_orientation(self)
+        if self.visible and self.portrait then
+            local m = match_controller.get_state()
+            if m.active and not m.finished and not m.paused then
+                self.set_pause(self, true)
+            end
+        end
     end
 end

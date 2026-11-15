@@ -103,7 +103,7 @@ local function update_phases(match)
 end
 
 local function pick_salvo_target(match, pos)
-    local max_sq = 265 * 265
+    local max_sq = 360 * 360
     local p = match.player
     if p and p.alive and math3d.vec_dist_sq(pos, p.pos) <= max_sq and math.random() < 0.6 then return p end
     local best, best_sq = nil, max_sq
@@ -200,7 +200,7 @@ function M.update(match, api, dt)
                 s.fire_cd = s.fire_cd - dt
                 if s.fire_cd <= 0 then
                     s.fire_cd = 1.0 / s.fire_rate
-                    local best, best_sq = nil, 240 * 240
+                    local best, best_sq = nil, 320 * 320
                     for _, sh in ipairs(match.ships) do
                         if sh.alive and sh.team == 1 then
                             local d = math3d.vec_dist_sq(s.pos, sh.pos)

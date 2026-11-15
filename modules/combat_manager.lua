@@ -16,6 +16,8 @@ local cb = {}
 
 local LOCK_SCREEN_RADIUS = 175.0
 local ZERO = vmath.vector3(0, 0, 0)
+local laser_scale_vec = vmath.vector3(1, 1, 1)
+local flash_pos = vmath.vector3()
 
 -- ctx: { on_hit(target, attacker, dmg, is_kill, weapon), on_kill(victim, attacker, weapon),
 --        on_structure_killed(s, attacker), on_module(ship, mod_id) }
@@ -53,12 +55,22 @@ local function is_hostile(a, b)
 end
 
 -- ============================================================ PROJECTILES
-local function spawn_laser(owner, pos, dir, speed, damage, weapon_type, range, color)
-    local item = pool_manager.acquire_laser()
+local function weapon_style(key)
+    return ships_db.WEAPON_STYLES[key] or ships_db.WEAPON_STYLES.plasma
+end
+
+local function spawn_laser(owner, pos, dir, speed, damage, weapon_type, range, color, style_key, bolt_scale)
+    local style = weapon_style(style_key or weapon_type)
+    local item = pool_manager.acquire_laser(style.mesh)
     if not item then return end
+    local bs = bolt_scale or 1.0
+    pool_manager.configure_laser(item, style.mesh)
     go.set_position(pos, item.id)
     go.set_rotation(math3d.quat_from_forward(dir, 0), item.id)
-    go.set_scale(weapon_type == "railgun" and vmath.vector3(1.7, 1.7, 2.6) or vmath.vector3(1, 1, 1), item.id)
+    laser_scale_vec.x = style.scale[1] * bs
+    laser_scale_vec.y = style.scale[2] * bs
+    laser_scale_vec.z = style.scale[3] * bs
+    go.set_scale(laser_scale_vec, item.id)
     go.set(item.url, "tint", vmath.vector4(color[1], color[2], color[3], 1.0))
     active_lasers[#active_lasers + 1] = {
         pool_item = item,
@@ -68,8 +80,33 @@ local function spawn_laser(owner, pos, dir, speed, damage, weapon_type, range, c
         vel = dir * speed,
         damage = damage,
         weapon_type = weapon_type,
+        style = style,
+        color = color,
         life = range / speed,
     }
+end
+
+-- Short-lived muzzle bloom. Railguns get a stretched forward flash so the
+-- heavy charge reads differently from interceptor plasma needles.
+local function spawn_muzzle_flash(ship, pos, dir, style)
+    local c = ship.proj_color or { 1, 1, 1 }
+    local base = style.flash * (ship.bolt_scale or 1.0)
+    pool_manager.spawn_vfx(pos, c[1] * 0.72 + 0.24, c[2] * 0.72 + 0.24, c[3] * 0.72 + 0.24,
+        base, style.flash_time)
+    pool_manager.spawn_vfx(pos, 1.0, 1.0, 1.0, base * 0.52, style.flash_time * 0.7)
+    if style.mesh == "railgun" then
+        for k = 1, 3 do
+            flash_pos.x = pos.x + dir.x * (k * 1.7)
+            flash_pos.y = pos.y + dir.y * (k * 1.7)
+            flash_pos.z = pos.z + dir.z * (k * 1.7)
+            local falloff = 0.72 - 0.14 * k
+            pool_manager.spawn_vfx(flash_pos, c[1], c[2], c[3], base * falloff, style.flash_time * 0.8)
+        end
+        flash_pos.x = pos.x + dir.x * 0.8
+        flash_pos.y = pos.y + dir.y * 0.8
+        flash_pos.z = pos.z + dir.z * 0.8
+        pool_manager.spawn_vfx(flash_pos, 1.0, 1.0, 1.0, base * 0.9, style.flash_time)
+    end
 end
 
 local function spawn_missile(owner, pos, dir, target, damage, opts)
@@ -104,6 +141,10 @@ function M.apply_damage(target, raw_damage, weapon_type, attacker)
     if target.is_structure and target.shielded then
         target.shield_hit_flash = 1.0
         pool_manager.spawn_vfx(target.pos, 0.25, 0.72, 1.0, 4.5, 0.25)
+        if (target.bubble_cd or 0) <= 0 then
+            target.bubble_cd = 0.14
+            pool_manager.spawn_shield_bubble(target.pos, (target.radius or 5) * 0.72, 0.34, 0.86, 1.0)
+        end
         return 0
     end
 
@@ -113,6 +154,17 @@ function M.apply_damage(target, raw_damage, weapon_type, attacker)
         dmg = dmg * (1.0 - modules_db.MODULES.energydome.damage_reduction)
     end
     if target.dmg_taken_mult then dmg = dmg * target.dmg_taken_mult end
+
+    -- Clear shield-hit feedback: a short Fresnel bubble (cyan for the player's
+    -- side, hot pink for pirates) so shield vs hull hits read instantly.
+    if target.shield and target.shield > 0 and (target.bubble_cd or 0) <= 0 then
+        target.bubble_cd = 0.12
+        if target.is_player or target.team == 1 then
+            pool_manager.spawn_shield_bubble(target.pos, target.radius or 4, 0.32, 0.88, 1.0)
+        else
+            pool_manager.spawn_shield_bubble(target.pos, target.radius or 4, 1.0, 0.34, 0.56)
+        end
+    end
 
     target.shield_regen_delay = 3.0
     target.hit_flash = 1.0
@@ -146,8 +198,20 @@ function M.apply_damage(target, raw_damage, weapon_type, attacker)
         target.alive = false
         M.break_missile_locks(target)
         local big = target.is_structure or target.is_vip
-        pool_manager.spawn_vfx(target.pos, 1.0, 0.55, 0.15, (target.radius or 4) * (big and 2.4 or 3.2), big and 0.9 or 0.55)
-        pool_manager.spawn_vfx(target.pos, 1.0, 0.9, 0.6, (target.radius or 4) * 1.4, 0.3)
+        pool_manager.spawn_explosion(target.pos, target.radius or 4, big)
+        local debris = 0
+        if target.is_structure then
+            debris = big and 8 or 6
+        elseif target.ai == "drone" then
+            debris = 4
+        elseif target.ai == "kamikaze" then
+            debris = 6
+        elseif target.is_ace then
+            debris = 5
+        end
+        if debris > 0 then
+            pool_manager.spawn_debris(target.pos, debris, target.radius or 4, big)
+        end
         if target.is_player or (attacker and attacker.is_player) or big then
             camera_rig.add_shake(big and 0.8 or 0.5)
             audio.play("explosion", 0.75)
@@ -235,7 +299,15 @@ function M.fire_primary(ship, target, aim_point)
         dmg_mult = dmg_mult * modules_db.MODULES.cloak.ambush_mult
         break_cloak(ship)
     end
+    local style = weapon_style(ship.weapon_style or ship.weapon_type)
     local muzzles = ship.muzzle_offsets
+    local groups = ship.muzzle_groups
+    if groups and #groups > 0 then
+        local idx = ((ship.shot_group or 0) % #groups) + 1
+        ship.shot_group = idx
+        muzzles = groups[idx]
+    end
+    if not muzzles or #muzzles == 0 then return false end
     local dmg_per_bolt = ship.damage * dmg_mult / #muzzles
     for i = 1, #muzzles do
         local off = muzzles[i]
@@ -243,7 +315,13 @@ function M.fire_primary(ship, target, aim_point)
         local dir = math3d.normalize_or_default(target_pos - world_muzzle, ship.forward)
         -- Never shoot backwards through the own hull.
         if vmath.dot(dir, ship.forward) < 0.2 then dir = ship.forward end
-        spawn_laser(ship, world_muzzle, dir, ship.proj_speed, dmg_per_bolt, ship.weapon_type, ship.weapon_range, ship.proj_color)
+        spawn_laser(ship, world_muzzle, dir, ship.proj_speed, dmg_per_bolt, ship.weapon_type,
+            ship.weapon_range, ship.proj_color, ship.weapon_style, ship.bolt_scale)
+        spawn_muzzle_flash(ship, world_muzzle, dir, style)
+    end
+
+    if style.shake > 0 and ship.is_player then
+        camera_rig.add_shake(style.shake)
     end
 
     if ship.is_player then
@@ -341,7 +419,10 @@ function M.activate_module(ship, slot_idx, ships, structures)
         ship.warp_flash = cfg.invuln_duration
         M.break_missile_locks(ship)
         pool_manager.spawn_vfx(ship.pos, 0.0, 0.9, 1.0, 7.0, 0.35)
-        if loud then audio.play("dash", 0.7) end
+        if loud then
+            audio.play("dash", 0.7)
+            camera_rig.add_shake(0.36)
+        end
     elseif mod_id == "emp" then
         local r_sq = cfg.radius * cfg.radius
         pool_manager.spawn_vfx(ship.pos, 0.85, 0.3, 1.0, cfg.radius, 0.45)
@@ -450,7 +531,7 @@ function M.detonate(ship, ships, structures)
     if not ship.alive then return end
     local r = ship.blast_radius or 14
     local dmg = (ship.blast_damage or 50) * (ship.dmg_mult or 1)
-    pool_manager.spawn_vfx(ship.pos, 1.0, 0.45, 0.1, r * 1.1, 0.5)
+    pool_manager.spawn_explosion(ship.pos, r * 0.7, false)
     audio.play("explosion", 0.6)
 
     for i = 1, #ships do
@@ -536,13 +617,51 @@ function M.update(ships, structures, dt)
         local hit = false
         if hit_t then
             M.apply_damage(hit_t, l.damage, l.weapon_type, l.owner)
+            local has_shield = hit_t.shield and hit_t.shield > 0
+            local style = l.style or weapon_style(l.weapon_type)
+            local c = l.color or style.impact
+            local spark_col = has_shield and { 0.32, 0.88, 1.0 } or c
             if hit_t.is_structure then
-                pool_manager.spawn_vfx(l.pos, 1.0, 0.6, 0.2, 3.0, 0.2)
+                if l.weapon_type == "railgun" then
+                    pool_manager.spawn_vfx(l.pos, 0.62, 0.96, 1.0, 5.4, 0.24)
+                    pool_manager.spawn_vfx(l.pos, 1.0, 1.0, 1.0, 2.0, 0.10)
+                    pool_manager.spawn_shockwave(l.pos, 0.55, 0.92, 1.0, 5.2, 0.38)
+                    pool_manager.spawn_hit_sparks(l.pos, nil, false, style.sparks, c)
+                    pool_manager.spawn_debris(l.pos, 2, 4, true)
+                else
+                    pool_manager.spawn_vfx(l.pos, c[1], c[2], c[3], 3.0, 0.18)
+                    pool_manager.spawn_hit_sparks(l.pos, nil, false, style.sparks, c)
+                end
+            elseif l.weapon_type == "railgun" then
+                pool_manager.spawn_vfx(l.pos, 0.56, 0.94, 1.0, 5.8, 0.26)
+                pool_manager.spawn_vfx(l.pos, 1.0, 1.0, 1.0, 2.2, 0.12)
+                pool_manager.spawn_shockwave(l.pos, 0.55, 0.92, 1.0, 5.6, 0.42)
+                pool_manager.spawn_hit_sparks(l.pos, nil, has_shield, style.sparks, spark_col)
+                pool_manager.spawn_debris(l.pos, has_shield and 0 or 2, 4, true)
+                if hit_t.is_player then camera_rig.add_shake(0.30) end
+            elseif l.weapon_type == "kinetic" then
+                pool_manager.spawn_vfx(l.pos, has_shield and 0.40 or c[1], has_shield and 0.85 or c[2],
+                    has_shield and 1.0 or c[3], 2.8, 0.16)
+                pool_manager.spawn_hit_sparks(l.pos, nil, has_shield, style.sparks, spark_col)
+                pool_manager.spawn_debris(l.pos, has_shield and 0 or 1, 3, false)
             else
-                pool_manager.spawn_vfx(l.pos, 0.9, 0.95, 1.0, 2.2, 0.14)
+                pool_manager.spawn_vfx(l.pos, has_shield and 0.40 or c[1], has_shield and 0.85 or c[2],
+                    has_shield and 1.0 or c[3], 2.2, 0.14)
+                pool_manager.spawn_hit_sparks(l.pos, nil, has_shield, style.sparks, spark_col)
             end
             hit = true
         elseif point_hits_obstacle(l.pos, obstacles) then
+            local style = l.style or weapon_style(l.weapon_type)
+            local c = l.color or style.impact
+            if l.weapon_type == "railgun" then
+                pool_manager.spawn_vfx(l.pos, 0.78, 0.68, 0.42, 4.4, 0.22)
+                pool_manager.spawn_shockwave(l.pos, 0.78, 0.68, 0.42, 3.8, 0.34)
+                pool_manager.spawn_hit_sparks(l.pos, nil, false, style.sparks, c)
+                pool_manager.spawn_debris(l.pos, 2, 3, false)
+            else
+                pool_manager.spawn_vfx(l.pos, c[1], c[2], c[3], 2.2, 0.14)
+                pool_manager.spawn_hit_sparks(l.pos, nil, false, style.sparks, c)
+            end
             hit = true
         end
         if hit or l.life <= 0 then
@@ -578,11 +697,11 @@ function M.update(ships, structures, dt)
             if m.owner and m.owner.is_player and not hit_t.alive and m.tag == "missile" and cb.on_missile_kill then
                 cb.on_missile_kill(hit_t)
             end
-            pool_manager.spawn_vfx(m.pos, 1.0, 0.45, 0.1, 4.8, 0.3)
+            pool_manager.spawn_explosion(m.pos, 3.2, false)
             if hit_t.is_player then camera_rig.add_shake(0.35) end
             hit = true
         elseif point_hits_obstacle(m.pos, obstacles) then
-            pool_manager.spawn_vfx(m.pos, 1.0, 0.55, 0.2, 3.8, 0.25)
+            pool_manager.spawn_explosion(m.pos, 2.8, false)
             hit = true
         end
         if hit or m.life <= 0 then
