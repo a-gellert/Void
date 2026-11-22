@@ -6,8 +6,9 @@ Model previews: `docs/model_previews/` (ships, environment, hero sheet, in-game 
 
 - 24-mission campaign in 4 sectors (team battles, beacon domination, survival, escort, gate runs, ace hunts,
   dreadnought raids), quick skirmish battles, pilot levels, contracts.
-- 8 battle locations with unique Blender landmarks and skies: rift station, asteroid belt, nebula, dreadnought
-  wreck, crystal reef, mining foundry, capital-ship graveyard and precursor jump-gate nexus.
+- 12 battle locations with unique Blender landmarks and skies: rift station, asteroid belt, nebula, dreadnought
+  wreck, crystal reef, mining foundry, capital-ship graveyard, precursor jump-gate nexus, volcanic caldera,
+  frozen glacier, capital-ship drydock and a thin planetary ringworld.
 - 6 ships in 3 roles (unique Blender-authored hulls in classic space-opera archetypes), 4 upgrade nodes, 9 role modules, guided missiles, cosmetics.
 - Class-specific weapons and effects: plasma needles for interceptors, alternating kinetic tracers for fighters, heavy
   railgun lances with recoil and shockwaves for frigates; additive energy, brighter trails and new volcanic/ice asteroids.

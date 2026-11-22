@@ -253,7 +253,7 @@ function M.init()
         pools.pickups[i] = entry
     end
 
-    -- Ring gates (race / tutorial)
+    -- Ring gates (race)
     for i = 1, M.RING_POOL do
         local id = factory.create("/factories#ring", HIDE_POS)
         local url = msg.url(nil, id, "mesh")

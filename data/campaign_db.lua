@@ -41,7 +41,7 @@ local list = {
     { id = "s2m2", mode = "escort", layout = "rift", difficulty = 3, bot_tier = 2, allies = 2,
       params = { speed = 3.6, wave_every = 26, wave_drones = 4, wave_pilots = 0 }, time_limit = 260,
       stars = { { type = "protect_min", v = 50 }, { type = "protect_min", v = 80 } } },
-    { id = "s2m3", mode = "race", layout = "crystal", theme = "cryo", difficulty = 3, bot_tier = 2,
+    { id = "s2m3", mode = "race", layout = "glacier", theme = "glacier", difficulty = 3, bot_tier = 2,
       params = { rings = 12, turrets = true }, time_limit = 110,
       stars = { { type = "time_max", v = 90 }, { type = "time_max", v = 74 } } },
     { id = "s2m4", mode = "survival", layout = "crystal", theme = "cryo", difficulty = 4, bot_tier = 2, allies = 2,
@@ -55,14 +55,14 @@ local list = {
       stars = { { type = "time_max", v = 140 }, { type = "deaths_max", v = 1 } } },
 
     -- ===================== SECTOR 3: CRIMSON NEBULA (ion storms, elite pirates)
-    { id = "s3m1", mode = "escort", layout = "nebula", difficulty = 5, bot_tier = 3, allies = 2,
+    { id = "s3m1", mode = "escort", layout = "drydock", theme = "rust", difficulty = 5, bot_tier = 3, allies = 2,
       params = { speed = 3.4, wave_every = 24, wave_drones = 4, wave_pilots = 1, kamikaze = 0.3 }, time_limit = 280,
       modifiers = { shield_regen = 0.5 },
       stars = { { type = "protect_min", v = 45 }, { type = "protect_min", v = 75 } } },
     { id = "s3m2", mode = "ace", layout = "nexus", theme = "abyss", difficulty = 5, bot_tier = 3, allies = 2,
       params = { aces = { 1, 3 }, escorts = 2 }, time_limit = 240,
       stars = { { type = "time_max", v = 170 }, { type = "deaths_max", v = 1 } } },
-    { id = "s3m3", mode = "domination", layout = "foundry", theme = "ember", difficulty = 6, bot_tier = 3, allies = 4, enemies = 5,
+    { id = "s3m3", mode = "domination", layout = "caldera", theme = "magma", difficulty = 6, bot_tier = 3, allies = 4, enemies = 5,
       params = { target_score = 100 }, time_limit = 240,
       stars = { { type = "kills_min", v = 6 }, { type = "deaths_max", v = 2 } } },
     { id = "s3m4", mode = "survival", layout = "graveyard", theme = "miasma", difficulty = 6, bot_tier = 3, allies = 2,
@@ -77,7 +77,7 @@ local list = {
       stars = { { type = "time_max", v = 160 }, { type = "deaths_max", v = 1 } } },
 
     -- ===================== SECTOR 4: VOID CORE (endgame)
-    { id = "s4m1", mode = "tdm", layout = "nebula", difficulty = 7, bot_tier = 4, allies = 4, enemies = 5,
+    { id = "s4m1", mode = "tdm", layout = "ring", theme = "ringworld", difficulty = 7, bot_tier = 4, allies = 4, enemies = 5,
       params = { target_score = 15 }, time_limit = 240,
       stars = { { type = "kills_min", v = 6 }, { type = "deaths_max", v = 2 } } },
     { id = "s4m2", mode = "escort", layout = "foundry", theme = "ember", difficulty = 7, bot_tier = 4, allies = 3,
@@ -129,11 +129,11 @@ M.TOTAL_STARS = #list * 3
 
 -- Skirmish (quick battle) presets. Difficulty and bot tier are scaled by pilot level.
 M.SKIRMISH = {
-    { id = "sk_tdm", mode = "tdm", layout_cycle = { "rift", "belt", "nebula", "crystal", "foundry", "nexus", "graveyard" }, allies = 3, enemies = 4,
+    { id = "sk_tdm", mode = "tdm", layout_cycle = { "rift", "belt", "nebula", "crystal", "foundry", "glacier", "nexus", "drydock", "graveyard", "caldera", "ring" }, allies = 3, enemies = 4,
       params = { target_score = 12 }, time_limit = 210, unlock_level = 1 },
-    { id = "sk_dom", mode = "domination", layout_cycle = { "rift", "belt", "nebula", "crystal", "foundry", "nexus", "graveyard" }, allies = 3, enemies = 4,
+    { id = "sk_dom", mode = "domination", layout_cycle = { "rift", "belt", "nebula", "crystal", "foundry", "glacier", "nexus", "drydock", "graveyard", "caldera", "ring" }, allies = 3, enemies = 4,
       params = { target_score = 100 }, time_limit = 210, unlock_level = 2 },
-    { id = "sk_survival", mode = "survival", layout_cycle = { "rift", "nebula", "crystal", "foundry", "nexus", "graveyard" }, allies = 2, enemies = 0,
+    { id = "sk_survival", mode = "survival", layout_cycle = { "rift", "nebula", "crystal", "foundry", "glacier", "nexus", "drydock", "graveyard", "caldera", "ring" }, allies = 2, enemies = 0,
       params = { waves = 99, endless = true, kamikaze = 0.3 }, time_limit = 900, unlock_level = 3 },
     { id = "sk_boss", mode = "boss", layout_cycle = { "wreck" }, allies = 3, enemies = 0,
       params = { mk = 1 }, time_limit = 200, unlock_level = 5 },

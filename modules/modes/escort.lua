@@ -12,8 +12,8 @@ function M.setup(match, api)
     -- Interpolate extra keepout points so no asteroid sits on the route.
     for i = 1, #path - 1 do
         local a, b = path[i], path[i + 1]
-        for k = 1, 3 do
-            local t = k / 4
+        for k = 1, 6 do
+            local t = k / 7
             keep[#keep + 1] = { a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t, a[3] + (b[3] - a[3]) * t }
         end
     end

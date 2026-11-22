@@ -64,6 +64,35 @@ local function gen_field(seed, count, rmin, rmax, shell_min, shell_max, keepout,
     return out
 end
 
+-- Flat planetary ring: a dense, thin annulus of rocks instead of a 3D shell.
+-- Used by the Ringworld arena to frame a gas giant with a navigable belt.
+local function gen_ring_field(seed, count, r_min, r_max, y_spread, keepout, keep_r, models)
+    local rnd = lcg(seed)
+    local out = {}
+    local guard = 0
+    local model_set = models or { 1, 2, 3 }
+    while #out < count and guard < 5000 do
+        guard = guard + 1
+        local a = rnd() * math.pi * 2
+        local rad = r_min + rnd() * (r_max - r_min)
+        local r = 8 + rnd() * 14
+        local p = { math.cos(a) * rad, (rnd() * 2 - 1) * y_spread, math.sin(a) * rad }
+        local ok = true
+        for _, k in ipairs(keepout) do
+            if dist3(p, k) < r + (k[4] or keep_r) then ok = false; break end
+        end
+        if ok then
+            for _, o in ipairs(out) do
+                if dist3(p, { o.x, o.y, o.z }) < r + o.r + 8 then ok = false; break end
+            end
+        end
+        if ok then
+            out[#out + 1] = { x = p[1], y = p[2], z = p[3], r = r, model = model_set[(#out % #model_set) + 1] }
+        end
+    end
+    return out
+end
+
 local STD_SPAWNS = {
     team1 = { { -28, 6, 235 }, { 28, 6, 235 }, { -75, -8, 220 }, { 75, 10, 220 }, { 0, 25, 255 } },
     team2 = { { -28, 6, -235 }, { 28, 6, -235 }, { -75, 10, -220 }, { 75, -8, -220 }, { 0, -20, -255 } },
@@ -85,6 +114,17 @@ local function build_keep(rings, path, beacons, pickups, extra, ring_r, path_r)
     for _, s in ipairs(STD_SPAWNS.team1) do keep[#keep + 1] = { s[1], s[2], s[3], 36 } end
     for _, s in ipairs(STD_SPAWNS.team2) do keep[#keep + 1] = { s[1], s[2], s[3], 36 } end
     for _, e in ipairs(extra or {}) do keep[#keep + 1] = e end
+    return keep
+end
+
+-- Same as build_keep, but also reserves bubbles around hand-placed landmarks
+-- (rigs, derelicts, crystals) so procedural rocks do not grow through them.
+local function layout_keep(rings, path, beacons, pickups, extra, props)
+    local keep = build_keep(rings, path, beacons, pickups, extra)
+    for _, s in ipairs(WAVE_SPAWNS) do keep[#keep + 1] = { s[1], s[2], s[3], 30 } end
+    for _, p in ipairs(props or {}) do
+        keep[#keep + 1] = { p.x, p.y, p.z, (p.keep_r or 10) + 18 }
+    end
     return keep
 end
 
@@ -443,12 +483,219 @@ do
     }
 end
 
+-- ================================================================== CALDERA
+-- Volcanic mining caldera: a broken glowing rim, drill rigs, comets and dense
+-- low cover around a central refinery. The warm counterpart to Crystal Reef.
+do
+    local rings = ring_loop(0, 18, 0, 176, 168, 48, 14, math.pi * 0.5, 0.24)
+    local path = { { -190, 20, 150 }, { -105, -35, 40 }, { 0, -10, -75 }, { 110, 35, -160 }, { 200, 0, -150 } }
+    local beacons = {
+        { id = "A", x = 0, y = 62, z = 0, radius = 22 },
+        { id = "B", x = -150, y = -30, z = 82, radius = 22 },
+        { id = "C", x = 148, y = -30, z = -92, radius = 22 },
+    }
+    local pickups = {
+        { kind = "repair", x = 76, y = -54, z = 18, radius = 9.0, respawn = 17.0 },
+        { kind = "charge", x = -82, y = 42, z = -68, radius = 9.0, respawn = 17.0 },
+        { kind = "repair", x = 0, y = 34, z = 156, radius = 9.0, respawn = 17.0 },
+    }
+    local props = {
+        { model = "rig", x = -112, y = 4, z = -58, scale = 6.0, rot = 0.3, collider = { r = 3.2 }, keep_r = 12 },
+        { model = "rig", x = 118, y = 28, z = 92, scale = 5.5, rot = 1.2, collider = { r = 3.2 }, keep_r = 12 },
+        { model = "rig", x = -58, y = -42, z = -136, scale = 7.0, rot = 2.0, collider = { r = 3.2 }, keep_r = 12 },
+        { model = "rig", x = 158, y = -16, z = -38, scale = 6.0, rot = 0.8, collider = { r = 3.2 }, keep_r = 12 },
+        { model = "comet", x = 42, y = 86, z = 48, scale = 8.0, rot = 0.6, collider = { r = 1.5 }, keep_r = 11 },
+        { model = "comet", x = -188, y = -42, z = 148, scale = 7.0, rot = 2.4, collider = { r = 1.5 }, keep_r = 11 },
+    }
+    local keep = layout_keep(rings, path, beacons, pickups, {
+        { 0, 0, 0, 66 }, { -150, 20, 82, 46 },
+    }, props)
+    M.LAYOUTS.caldera = {
+        id = "caldera",
+        theme = "magma",
+        station = { x = 0, y = 0, z = 0, core_radius = 17.0 },
+        hollow = { x = -150, y = 20, z = 82, scale = 34.0 },
+        asteroids = gen_field(3141, 22, 9, 24, 80, 315, keep, 24, { 4, 4, 1, 3 }),
+        props = props,
+        beacons = beacons,
+        pickups = pickups,
+        spawns = STD_SPAWNS,
+        rings = rings,
+        escort_path = path,
+        wave_spawns = WAVE_SPAWNS,
+    }
+end
+
+-- ================================================================== GLACIER
+-- Frozen canyon: dense ice splinters, luminous crystal blades, a hollow ice
+-- ring and two comets. Brighter and more claustrophobic than Crystal Reef.
+do
+    local rings = ring_loop(0, 18, 0, 166, 176, 46, 14, math.pi * 0.5, 0.20)
+    local path = { { -190, 15, 150 }, { -120, -46, 44 }, { -4, -18, -70 }, { 100, 40, -154 }, { 196, 0, -160 } }
+    local beacons = {
+        { id = "A", x = 0, y = 58, z = 0, radius = 22 },
+        { id = "B", x = -158, y = -28, z = 108, radius = 22 },
+        { id = "C", x = 150, y = -30, z = -110, radius = 22 },
+    }
+    local pickups = {
+        { kind = "repair", x = 70, y = -54, z = 18, radius = 9.0, respawn = 18.0 },
+        { kind = "charge", x = -76, y = 44, z = -72, radius = 9.0, respawn = 18.0 },
+        { kind = "repair", x = 0, y = -32, z = 152, radius = 9.0, respawn = 18.0 },
+    }
+    local props = {
+        { model = "crystal", x = -112, y = 10, z = -44, scale = 15, rot = 0.4, collider = { r = 1.0 }, keep_r = 8 },
+        { model = "crystal", x = -78, y = -32, z = 70, scale = 12, rot = 1.1, collider = { r = 1.0 }, keep_r = 8 },
+        { model = "crystal", x = 98, y = 22, z = 58, scale = 14, rot = 2.0, collider = { r = 1.0 }, keep_r = 8 },
+        { model = "crystal", x = 124, y = -24, z = -58, scale = 16, rot = 0.7, collider = { r = 1.0 }, keep_r = 8 },
+        { model = "crystal", x = -205, y = 40, z = 140, scale = 18, rot = 1.4, collider = { r = 1.0 }, keep_r = 8 },
+        { model = "crystal", x = 170, y = 44, z = 132, scale = 13, rot = 2.6, collider = { r = 1.0 }, keep_r = 8 },
+        { model = "crystal", x = 44, y = 74, z = -150, scale = 11, rot = 0.2, collider = { r = 1.0 }, keep_r = 8 },
+        { model = "crystal", x = -48, y = -74, z = -132, scale = 12, rot = 1.8, collider = { r = 1.0 }, keep_r = 8 },
+        { model = "crystal", x = 72, y = -46, z = 168, scale = 10, rot = 2.2, collider = { r = 1.0 }, keep_r = 8 },
+        { model = "crystal", x = -196, y = -38, z = -18, scale = 14, rot = 0.9, collider = { r = 1.0 }, keep_r = 8 },
+        { model = "crystal", x = 200, y = 10, z = 22, scale = 12, rot = 1.5, collider = { r = 1.0 }, keep_r = 8 },
+        { model = "crystal", x = 58, y = 92, z = 82, scale = 9, rot = 2.9, collider = { r = 1.0 }, keep_r = 8 },
+        { model = "comet", x = -40, y = 88, z = 40, scale = 8, rot = 0.6, collider = { r = 1.5 }, keep_r = 10 },
+        { model = "comet", x = 150, y = -75, z = -150, scale = 7, rot = 2.4, collider = { r = 1.5 }, keep_r = 10 },
+    }
+    local keep = layout_keep(rings, path, beacons, pickups, {
+        { 0, 0, 0, 64 }, { -158, 28, 108, 44 },
+    }, props)
+    M.LAYOUTS.glacier = {
+        id = "glacier",
+        theme = "glacier",
+        station = { x = 0, y = 0, z = 0, core_radius = 16.0 },
+        hollow = { x = -158, y = 28, z = 108, scale = 28.0 },
+        asteroids = gen_field(2718, 20, 9, 22, 80, 320, keep, 24, { 5, 5, 2, 2 }),
+        props = props,
+        beacons = beacons,
+        pickups = pickups,
+        spawns = STD_SPAWNS,
+        rings = rings,
+        escort_path = path,
+        wave_spawns = WAVE_SPAWNS,
+    }
+end
+
+-- ================================================================== DRYDOCK
+-- Capital-ship drydock: six broken hulls and four ore rigs around a repair
+-- station. Long sightlines broken by hull cover; a convoy lane snakes through.
+do
+    local rings = ring_loop(0, 12, 0, 182, 172, 36, 12, 0.0, 0.22)
+    local path = { { -200, 20, 160 }, { -100, 40, 40 }, { 0, -20, -70 }, { 120, 25, -160 }, { 210, -5, -120 } }
+    local beacons = {
+        { id = "A", x = 0, y = 55, z = 0, radius = 22 },
+        { id = "B", x = -150, y = -25, z = 118, radius = 22 },
+        { id = "C", x = 150, y = 30, z = -108, radius = 22 },
+    }
+    local pickups = {
+        { kind = "repair", x = -70, y = -30, z = 40, radius = 9.0, respawn = 16.0 },
+        { kind = "charge", x = 80, y = 20, z = -50, radius = 9.0, respawn = 16.0 },
+        { kind = "repair", x = 0, y = 45, z = 160, radius = 9.0, respawn = 16.0 },
+    }
+    local hull_colliders = {
+        { -0.2, 0, -3.4, 2.2 }, { 0.1, 0, 0.8, 2.3 },
+        { 0, 0, 4.2, 2.0 }, { 0, 0, 6.2, 1.5 },
+    }
+    local props = {
+        { model = "derelict", x = -205, y = 10, z = 80, scale = 6.0, rot = 0.3,
+          colliders = hull_colliders, keep_r = 18 },
+        { model = "derelict", x = 195, y = -20, z = -150, scale = 6.2, rot = 2.1,
+          colliders = hull_colliders, keep_r = 18 },
+        { model = "derelict", x = 30, y = 60, z = 170, scale = 4.8, rot = 0.9,
+          colliders = hull_colliders, keep_r = 18 },
+        { model = "derelict", x = -60, y = -45, z = -180, scale = 5.2, rot = 1.7,
+          colliders = hull_colliders, keep_r = 18 },
+        { model = "derelict", x = 215, y = 15, z = 40, scale = 4.4, rot = 2.8,
+          colliders = hull_colliders, keep_r = 18 },
+        { model = "derelict", x = -225, y = -10, z = -40, scale = 4.5, rot = 1.1,
+          colliders = hull_colliders, keep_r = 18 },
+        { model = "rig", x = -110, y = 0, z = 55, scale = 6.0, rot = 0.5, collider = { r = 3.2 }, keep_r = 12 },
+        { model = "rig", x = 120, y = 25, z = 90, scale = 5.5, rot = 1.5, collider = { r = 3.2 }, keep_r = 12 },
+        { model = "rig", x = -45, y = -35, z = -125, scale = 6.5, rot = 2.3, collider = { r = 3.2 }, keep_r = 12 },
+        { model = "rig", x = 150, y = -18, z = -35, scale = 5.0, rot = 0.9, collider = { r = 3.2 }, keep_r = 12 },
+    }
+    local keep = layout_keep(rings, path, beacons, pickups, {
+        { 0, 0, 0, 70 }, { -150, -25, 118, 46 }, { 150, 30, -108, 46 },
+    }, props)
+    M.LAYOUTS.drydock = {
+        id = "drydock",
+        theme = "rust",
+        station = { x = 0, y = 0, z = 0, core_radius = 18.0 },
+        hollow = nil,
+        asteroids = gen_field(1618, 16, 10, 24, 90, 320, keep, 24, { 3, 1, 2 }),
+        props = props,
+        beacons = beacons,
+        pickups = pickups,
+        spawns = STD_SPAWNS,
+        rings = rings,
+        escort_path = path,
+        wave_spawns = WAVE_SPAWNS,
+    }
+end
+
+-- =================================================================== RING
+-- Planetary ring around a gas giant: a thin, dense navigable annulus, two
+-- precursor gates on the outer edge and a monolith spire above the relay.
+do
+    local rings = ring_loop(0, 0, 0, 222, 222, 4, 16, 0.0, 0.0)
+    local path = { { 0, 0, 222 }, { 222, 0, 0 }, { 0, 0, -222 }, { -222, 0, 0 }, { 0, 0, 222 } }
+    local beacons = {
+        { id = "A", x = 0, y = 58, z = 0, radius = 22 },
+        { id = "B", x = 0, y = 0, z = 230, radius = 22 },
+        { id = "C", x = 0, y = 0, z = -230, radius = 22 },
+    }
+    local pickups = {
+        { kind = "repair", x = -70, y = 0, z = 0, radius = 9.0, respawn = 18.0 },
+        { kind = "charge", x = 70, y = 0, z = 0, radius = 9.0, respawn = 18.0 },
+        { kind = "repair", x = 0, y = -36, z = 0, radius = 9.0, respawn = 18.0 },
+    }
+    local gate_collider_x = { kind = "torus", major_r = 4.6, minor_r = 0.52, ax = 1, az = 0 }
+    local props = {
+        { model = "gate", x = -278, y = 0, z = 0, scale = 4.2, rot = math.pi * 0.5,
+          collider = gate_collider_x, keep_always = true },
+        { model = "gate", x = 278, y = 0, z = 0, scale = 4.2, rot = math.pi * 0.5,
+          collider = gate_collider_x, keep_always = true },
+        { model = "monolith", x = 0, y = 120, z = 0, scale = 9.0, rot = 0.6,
+          collider = { r = 1.5 }, keep_r = 12 },
+        { model = "monolith", x = 0, y = -112, z = 0, scale = 7.0, rot = 1.8,
+          collider = { r = 1.5 }, keep_r = 12 },
+        { model = "comet", x = 90, y = 80, z = 280, scale = 7.0, rot = 0.4,
+          collider = { r = 1.5 }, keep_r = 11 },
+        { model = "comet", x = -90, y = -70, z = -285, scale = 8.0, rot = 2.2,
+          collider = { r = 1.5 }, keep_r = 11 },
+    }
+    local keep = layout_keep(rings, path, beacons, pickups, {
+        { 0, 0, 0, 70 }, { 0, 0, 230, 40 }, { 0, 0, -230, 40 },
+        { -278, 0, 0, 36 }, { 278, 0, 0, 36 },
+    }, props)
+    M.LAYOUTS.ring = {
+        id = "ring",
+        theme = "ringworld",
+        station = { x = 0, y = 0, z = 0, core_radius = 14.0 },
+        hollow = nil,
+        asteroids = gen_ring_field(8080, 30, 150, 305, 18, keep, 25, { 1, 2, 3, 4, 5 }),
+        props = props,
+        beacons = beacons,
+        pickups = pickups,
+        spawns = STD_SPAWNS,
+        rings = rings,
+        escort_path = path,
+        wave_spawns = WAVE_SPAWNS,
+    }
+end
+
 -- Visual themes per campaign sector. Each sector gets a distinct deep-space
 -- gradient, nebula colour, sun tint, planet-limb atmosphere and speed dust.
 --  * kepler  — Sector 1 Kepler Verge: deep blue-teal.
 --  * ion     — Sector 2 Asteroid Rift: cold indigo with icy crystal light.
 --  * crimson — Sector 3 Nebula Core: saturated purple-magenta ion storm.
 --  * void    — Sector 4 Void Core: anxious amber-orange dreadnought graveyard.
+--  * abyss    — Nexus: alien violet precursor sky.
+--  * magma    — Caldera: volcanic red-orange ash.
+--  * glacier  — Glacier: pale cyan ice haze.
+--  * rust     — Drydock: amber-brown industrial dusk.
+--  * ringworld — Ringworld: deep blue planetary ring with a gas giant.
 M.THEMES = {
     kepler = {
         clear = { 0.012, 0.042, 0.058 }, stars = { 0.88, 1.0, 0.97, 1.0 },
@@ -490,6 +737,28 @@ M.THEMES = {
         clear = { 0.034, 0.012, 0.060 }, stars = { 0.88, 0.72, 1.0, 1.0 },
         dust = { 0.70, 0.50, 1.0 }, nebula = { 0.60, 0.18, 1.0 },
         planet = { 0.70, 0.40, 1.0 }, sun = { 1.36, 0.80, 1.76 }, sky_rot = 2.06,
+    },
+    -- Second wave of location themes: volcanic, frozen, industrial and
+    -- planetary-ring palettes for the expanded arena roster.
+    magma = {
+        clear = { 0.070, 0.012, 0.006 }, stars = { 1.0, 0.74, 0.58, 1.0 },
+        dust = { 1.0, 0.52, 0.18 }, nebula = { 1.0, 0.18, 0.04 }, nebula_alpha = 0.36,
+        planet = { 1.0, 0.42, 0.12 }, sun = { 1.80, 0.86, 0.30 }, sky_rot = 2.31,
+    },
+    glacier = {
+        clear = { 0.010, 0.044, 0.070 }, stars = { 0.82, 0.96, 1.0, 1.0 },
+        dust = { 0.62, 0.92, 1.0 }, nebula = { 0.24, 0.62, 1.0 }, nebula_alpha = 0.22,
+        planet = { 0.48, 0.86, 1.0 }, sun = { 1.10, 1.38, 1.62 }, sky_rot = 1.78,
+    },
+    rust = {
+        clear = { 0.038, 0.028, 0.016 }, stars = { 1.0, 0.84, 0.62, 1.0 },
+        dust = { 0.92, 0.66, 0.32 }, nebula = { 0.62, 0.34, 0.16 }, nebula_alpha = 0.24,
+        planet = { 0.78, 0.54, 0.30 }, sun = { 1.44, 1.00, 0.52 }, sky_rot = 2.42,
+    },
+    ringworld = {
+        clear = { 0.010, 0.024, 0.060 }, stars = { 0.86, 0.94, 1.0, 1.0 },
+        dust = { 0.58, 0.74, 1.0 }, nebula = { 0.28, 0.36, 0.96 }, nebula_alpha = 0.18,
+        planet = { 0.72, 0.82, 1.0 }, sun = { 1.28, 1.20, 1.06 }, sky_rot = 1.62,
     },
 }
 

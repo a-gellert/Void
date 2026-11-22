@@ -48,7 +48,7 @@
 ├── data/
 │   ├── ships_db.lua                 # 6 корпусов игрока + дрон/камикадзе/грузовик, апгрейды, скины, DURABILITY
 │   ├── modules_db.lua               # DASH, AFTERBURNER, BRAKE, MISSILE, 9 модулей, ROLE_DEFAULTS
-│   ├── arenas_db.lua                # 8 арен (rift/belt/nebula/wreck/crystal/foundry/graveyard/nexus), props, кольца, маршрут эскорта, волны, THEMES
+│   ├── arenas_db.lua                # 12 арен (rift/belt/nebula/wreck/crystal/foundry/graveyard/nexus/caldera/glacier/drydock/ring), props, кольца, маршрут эскорта, волны, THEMES
 │   ├── campaign_db.lua              # 4 сектора × 6 миссий, правила звёзд, награды, пресеты SKIRMISH
 │   ├── progression_db.lua           # уровни пилота, награды за уровень, шаблоны контрактов, награды схватки
 │   ├── bots_db.lua                  # имена, асы, архетипы, skill(difficulty)
@@ -188,6 +188,11 @@ node tools/check_models.js
   ввод мышью/клавиатурой). Ошибки Lua видны в консоли как `ERROR:SCRIPT:`.
 
 ## 6. Журнал изменений
+- **2026-11-18 — Расширение арен в духе Star Conflict (12 локаций):**
+  - Добавлены **Caldera** (вулканический кальдер-рудник, тема `magma`), **Glacier** (ледяной каньон из кристаллов, тема `glacier`), **Drydock** (ремонтный док с шестью капитальными корпусами, тема `rust`) и **Ringworld** (тонкое планетарное кольцо вокруг газового гиганта, тема `ringworld`).
+  - Новый генератор `gen_ring_field` строит плоское навигабельное кольцо астероидов; Caldera/Glacier/Drydock переиспользуют существующий Blender-кит (rigs, crystals, derelict, comets) в новых композициях. `layout_keep` резервирует место вокруг ручных лендмарков, чтобы процедурные камни не прорастали сквозь них.
+  - Кампания: 2-3 Ion Slalom → `glacier`, 3-1 Storm Convoy → `drydock`, 3-3 Crimson Hold → `caldera`, 4-1 Void Vanguard → `ring`. Схватка TDM/Domination ротирует 11 арен, Survival — 10.
+  - Четыре новых небесных палитры с индивидуальной плотностью туманности (`nebula_alpha`); эскортный keepout интерполируется плотнее (6 точек на сегмент), чтобы трасса конвоя оставалась чистой.
 - **2026-11-15 — Человечный ИИ ботов:**
   - Убрана «идеальная» реакция: после смены цели бот берёт паузу (`lock_time`), первые выстрелы идут с увеличенным разбросом, затем прицел сходится.
   - Огонь очередями (`burst_on`/`burst_off`) вместо непрерывного удержания гашетки; уклонение от ракет и активация модулей идут с задержкой реакции и по «тикам» принятия решений.

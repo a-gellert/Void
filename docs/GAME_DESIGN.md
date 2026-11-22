@@ -104,7 +104,7 @@ Universal: guided missile (40 dmg, recharge 8 s per charge, needs lock), evade, 
 
 | Mode | Win | Lose | Notes |
 |---|---|---|---|
-| Training (tutorial) | 5 steps done | timer | steer gates → boost gates → shoot dummies → missile → live drones |
+| Training (tutorial) | 3 steps done | timer | free-flight intro → shoot dummies → missile → live drones |
 | Drone Sweep | destroy N drones | timer | max M alive, allies help |
 | Gate Run | all gates in order | timer | gates refill 35 energy; optional harassing drones |
 | Team Battle | team reaches kill target | enemy reaches it / timer (tie = win) | pilots respawn |
@@ -116,7 +116,7 @@ Universal: guided missile (40 dmg, recharge 8 s per charge, needs lock), evade, 
 
 Pickups on every layout: **repair** (+40 % hull) and **charge** (shield, energy, cooldowns, missiles), 16–18 s respawn.
 
-**Battle locations (8).** Every arena has its own obstacle field, sky theme, beacon triangle, escort route and race
+**Battle locations (12).** Every arena has its own obstacle field, sky theme, beacon triangle, escort route and race
 loop; mission themes can override the sector palette.
 
 | Location | Theme | Landmarks / cover | Notes |
@@ -129,6 +129,10 @@ loop; mission themes can override the sector palette.
 | Foundry | ember | ring station + 7 mining rigs with drill pods | industrial cover, warm furnace light |
 | Graveyard | miasma | 5 broken capital hulls around a failing station | long hull cover lanes, ghost-green sky |
 | Nexus | abyss | 4 colossal precursor jump gates + 3 monolith clusters | race loop threads the gate apertures |
+| Caldera | magma | broken volcanic rim, 4 drill rigs, 2 comets | dense low cover, warm ash haze |
+| Glacier | glacier | 12 crystal blades, ice splinters, hollow ice ring | bright narrow lanes, fast race line |
+| Drydock | rust | 6 broken capital hulls + 4 ore rigs around a repair station | long hull cover lanes, convoy route |
+| Ringworld | ringworld | thin 30-rock planetary ring, 2 precursor gates, monolith spires | flat high-speed ring, gas-giant sky |
 
 Note: jump gates are real tori — you can fly through the aperture or clip the ring. Crystal spires, rigs,
 hulls, monoliths and comets are solid sphere colliders; derelict hulls use several spheres along the keel.
@@ -148,17 +152,17 @@ Missions unlock in order. Star 1 = win; stars 2–3 from the mission rules.
 | 1-6 | The Viper | ace ×1 | belt | 3 | 2 | ≤140 s / ≤1 death |
 | 2-1 | Rift Control | domination 4v4 | rift | 3 | 2 | 5+ kills / ≤2 deaths |
 | 2-2 | Cargo Run | escort | rift | 3 | 2 | freighter 50 % / 80 % |
-| 2-3 | Ion Slalom | race 12 + drones | crystal | 3 | 2 | ≤90 s / ≤74 s |
+| 2-3 | Ion Slalom | race 12 + drones | glacier | 3 | 2 | ≤90 s / ≤74 s |
 | 2-4 | Siege of Ion Station | survival 5 | crystal | 4 | 2 | station 40 % / ≤1 death |
 | 2-5 | Belt Brawl | TDM 4v4 →12 | foundry | 4 | 2 | 5+ kills / ≤1 death |
 | 2-6 | Leviathan | boss Mk I | wreck | 4 | 2 | ≤140 s / ≤1 death |
-| 3-1 | Storm Convoy | escort, ion storm | nebula | 5 | 3 | freighter 45 % / 75 % |
+| 3-1 | Storm Convoy | escort, ion storm | drydock | 5 | 3 | freighter 45 % / 75 % |
 | 3-2 | Twin Fangs | ace ×2 | nexus | 5 | 3 | ≤170 s / ≤1 death |
-| 3-3 | Crimson Hold | domination 5v5 | foundry | 6 | 3 | 6+ kills / ≤2 deaths |
+| 3-3 | Crimson Hold | domination 5v5 | caldera | 6 | 3 | 6+ kills / ≤2 deaths |
 | 3-4 | Last Bastion | survival 6, ion storm | graveyard | 6 | 3 | station 40 % / 70 % |
 | 3-5 | Red Line | race 16 + drones | rift | 6 | 3 | ≤108 s / ≤92 s |
 | 3-6 | Dreadnought Mk II | boss Mk II | wreck | 6 | 3 | ≤160 s / ≤1 death |
-| 4-1 | Void Vanguard | TDM 5v5 →15 | nebula | 7 | 4 | 6+ kills / ≤2 deaths |
+| 4-1 | Void Vanguard | TDM 5v5 →15 | ring | 7 | 4 | 6+ kills / ≤2 deaths |
 | 4-2 | Lifeline | escort + kamikazes | foundry | 7 | 4 | freighter 40 % / 70 % |
 | 4-3 | Core Defense | survival 7 | nexus | 8 | 4 | station 35 % / ≤2 deaths |
 | 4-4 | Eclipse | domination 5v5, weak shields | graveyard | 8 | 4 | 6+ kills / ≤2 deaths |
@@ -167,10 +171,11 @@ Missions unlock in order. Star 1 = win; stars 2–3 from the mission rules.
 
 Themes per sector (clear colour, star tint, dust): Kepler (teal), Ion (blue), Crimson (red), Void (violet).
 Location themes override them where it fits: Crystal Reef (cryo white-blue), Foundry (ember orange), Graveyard
-(miasma green), Nexus (abyss violet).
+(miasma green), Nexus (abyss violet), Caldera (magma red-orange), Glacier (glacier pale cyan), Drydock (rust
+amber-brown), Ringworld (deep blue planetary ring).
 
 **Skirmish** (quick battles, scale with pilot level): Team Battle (Lv 1), Domination (Lv 2),
-Endless Survival (Lv 3), Dreadnought (Lv 5, Mk grows every 8 levels). Layouts rotate across all eight arenas;
+Endless Survival (Lv 3), Dreadnought (Lv 5, Mk grows every 8 levels). Layouts rotate across the twelve-arena roster;
 skirmish picks the location's own sky theme.
 
 ## 7. Progression & economy
@@ -195,6 +200,15 @@ skirmish picks the location's own sky theme.
   so skirmish and contracts stay useful after the story.
 
 ## 9. Changelog (design)
+
+- **2026-11-18 — Star Conflict-style arena expansion (12 locations):**
+  - Added **Caldera** (volcanic mining caldera, magma sky), **Glacier** (frozen crystal canyon, icy sky),
+    **Drydock** (capital-ship repair yard, rust sky) and **Ringworld** (thin planetary ring around a gas giant).
+  - New `gen_ring_field` generator builds a navigable flat asteroid annulus; Caldera/Glacier/Drydock reuse the
+    existing Blender landmark kit (rigs, crystals, derelict hulls, comets) in new compositions.
+  - Campaign remap: 2-3 Ion Slalom → Glacier, 3-1 Storm Convoy → Drydock, 3-3 Crimson Hold → Caldera,
+    4-1 Void Vanguard → Ringworld. Skirmish TDM/Domination rotate 11 arenas, Endless Survival 10.
+  - Four new sky palettes (`magma`, `glacier`, `rust`, `ringworld`) with per-theme nebula opacity.
 
 - **2026-11-15 — Visual overhaul, weapon-class identity, release polish:**
   - All six player hulls and the enemy ships received layered armour, panel lines, vents, bridge windows, hangar

@@ -543,7 +543,7 @@ local function apply_theme(theme_id)
     msg.post("@render:", "clear_color", { color = vmath.vector4(th.clear[1], th.clear[2], th.clear[3], 1) })
     go.set("/star_dome#mesh", "tint", vmath.vector4(th.stars[1], th.stars[2], th.stars[3], th.stars[4]))
     if th.nebula then
-        go.set("/star_dome#nebula", "tint", vmath.vector4(th.nebula[1], th.nebula[2], th.nebula[3], 0.30))
+        go.set("/star_dome#nebula", "tint", vmath.vector4(th.nebula[1], th.nebula[2], th.nebula[3], th.nebula_alpha or 0.30))
     end
     if th.planet then
         go.set("/star_dome#planets", "tint", vmath.vector4(th.planet[1], th.planet[2], th.planet[3], 1.0))
@@ -1126,7 +1126,7 @@ function M.skirmish_config(preset_id)
     local layouts = preset.layout_cycle
     local layout = layouts[((s.skirmish_round - 1) % #layouts) + 1]
     local layout_def = arenas_db.get_layout(layout)
-    local themes = { "kepler", "ion", "crimson", "void", "cryo", "ember", "miasma", "abyss" }
+    local themes = { "kepler", "ion", "crimson", "void", "cryo", "ember", "miasma", "abyss", "magma", "glacier", "rust", "ringworld" }
     local diff = math.max(1, math.min(9, 1 + math.floor(s.level / 2)))
     local tier = math.max(1, math.min(5, progress.get_player_tier(s.selected)))
     local params = {}
