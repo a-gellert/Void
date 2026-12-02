@@ -253,9 +253,13 @@ local function update_pilot(bot, ctx, dt)
             if bot.team == 1 then anchor, anchor_r = ctx.station.pos, 180 end
         elseif ctx.mode == "escort" and ctx.vip and ctx.vip.alive then
             if bot.team == 1 then anchor, anchor_r = ctx.vip.pos, 160 end
+        elseif ctx.mode == "intercept" and ctx.vip and ctx.vip.alive then
+            if bot.team == 2 then anchor, anchor_r = ctx.vip.pos, 150 end
         end
         if ctx.mode == "boss" and bot.team == 1 and math.random() < 0.75 then
             target = pick_structure_target(bot, ctx)
+        elseif ctx.mode == "intercept" and bot.team == 1 and ctx.vip and ctx.vip.alive and math.random() < 0.60 then
+            target = ctx.vip
         elseif bot.team == 2 and ctx.station and ctx.station.alive and ctx.mode == "survival" and math.random() < 0.45 then
             target = ctx.station
         end
@@ -285,7 +289,7 @@ local function update_pilot(bot, ctx, dt)
             ctl.boost = bot.energy > bot.max_energy * 0.3
         end
     end
-    if not goal and ctx.mode == "domination" and ctx.beacons and #ctx.beacons > 0 then
+    if not goal and (ctx.mode == "domination" or ctx.mode == "koth") and ctx.beacons and #ctx.beacons > 0 then
         local b = choose_beacon(bot, ctx.beacons)
         if b then
             local d_b = math3d.vec_dist_sq(bot.pos, b.pos)

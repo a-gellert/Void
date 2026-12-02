@@ -82,8 +82,24 @@ function M.update(match, api, dt)
             tint(b, C_NEUTRAL, pulse + 0.04)
         end
     end
-    local owned = 0
-    for i = 1, #match.beacons do if match.beacons[i].owner == 1 then owned = owned + 1 end end
+    local owned, owned2 = 0, 0
+    for i = 1, #match.beacons do
+        if match.beacons[i].owner == 1 then owned = owned + 1
+        elseif match.beacons[i].owner == 2 then owned2 = owned2 + 1 end
+    end
+    if owned == #match.beacons and #match.beacons > 0 then
+        match.score[1] = match.score[1] + SCORE_RATE * 1.5 * dt -- total domination bonus
+        if not match.total_dom_banner then
+            match.total_dom_banner = true
+            api.banner("total_domination", "gold", nil, 2.2)
+            audio.play("fanfare", 0.55)
+        end
+    else
+        match.total_dom_banner = false
+    end
+    if owned2 == #match.beacons and #match.beacons > 0 then
+        match.score[2] = match.score[2] + SCORE_RATE * 1.5 * dt
+    end
     api.set_objective("obj_dom", owned, #match.beacons, match.score[1] / 100)
     if match.score[1] >= 100 then
         match.score[1] = 100; api.finish(true)

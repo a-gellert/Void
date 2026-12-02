@@ -19,17 +19,20 @@ local web_overlay = require("modules.web_overlay")
 local H = {
     TOUCH = hash("touch"), TOUCH_MULTI = hash("touch_multi"), PAUSE = hash("pause"),
     DASH = hash("dash"), MOD1 = hash("mod1"), MOD2 = hash("mod2"), MISSILE = hash("missile"),
+    CYCLE = hash("cycle_target"),
     BOOST = hash("boost"), UP = hash("throttle_up"), BRAKE = hash("brake"),
     SL = hash("strafe_left"), SR = hash("strafe_right"), SCORE = hash("scoreboard"),
     GP_L = hash("gp_left"), GP_R = hash("gp_right"), GP_U = hash("gp_up"), GP_D = hash("gp_down"),
+    GP_RL = hash("gp_rleft"), GP_RR = hash("gp_rright"), GP_RU = hash("gp_rup"), GP_RD = hash("gp_rdown"),
     GP_FIRE = hash("gp_fire"), GP_BOOST = hash("gp_boost"), GP_BRAKE = hash("gp_brake"),
     CONFIRM = hash("confirm"), BACK = hash("key_back"),
 }
 
 local MOUSE_RAD_PER_PX = 0.0030 -- aim rotation per mouse pixel (x sensitivity setting)
 local MOUSE_MAX_STEP = 90        -- clamp single-event jumps (cursor re-entering the window)
-local EDGE_RATE = 1.7            -- rad/s aim rotation while an uncaptured cursor rests at the screen edge
-local EDGE_ZONE = 0.04
+local EDGE_RATE = 2.5            -- max rad/s aim rotation while an uncaptured cursor rests near a screen edge
+local EDGE_ZONE = 0.10
+local DOUBLE_TAP_WINDOW = 0.25
 
 -- Reticle reads white in neutral flight and neon green when a target is locked.
 local RETICLE_NEUTRAL = vmath.vector4(0.98, 1.0, 1.0, 0.88)
@@ -245,12 +248,16 @@ local function build(self)
         self.beacon_nodes[i] = { box = bn, txt = bt, bar = bar, bar_bg = bar_bg }
     end
     self.pickup_nodes = {}
-    for i = 1, 3 do
+    for i = 1, 4 do
         local pn = ui.box(self.root, 0, 0, 30, 30, ui.C_GREEN, "lock_ring")
         local pt = ui.text(pn, 0, 0, "+", 0.4, ui.C_WHITE)
         gui.set_enabled(pn, false)
         self.pickup_nodes[i] = { box = pn, txt = pt }
     end
+    self.dmg_dir_arrow = ui.box(self.root, 960, 540, 34, 34, ui.C_CORAL, "arrow_up")
+    gui.set_enabled(self.dmg_dir_arrow, false)
+    self.msl_dir_arrow = ui.box(self.root, 960, 540, 36, 36, ui.C_GOLD, "arrow_up")
+    gui.set_enabled(self.msl_dir_arrow, false)
     self.wp_node = ui.box(self.root, 0, 0, 60, 60, ui.C_GOLD, "lock_ring")
     self.wp_dist = ui.text(self.wp_node, 0, -44, "", 0.32, ui.C_GOLD)
     gui.set_enabled(self.wp_node, false)
@@ -677,8 +684,8 @@ local function format_actor(name, me)
 end
 
 local function team_color(e)
-    if e.is_vip then return ui.C_GREEN end
-    if e.is_ace then return ui.C_GOLD end
+    if e.is_vip then return (e.team == 1) and ui.C_GREEN or ui.C_AMBER end
+    if e.is_ace or e.is_bounty then return ui.C_GOLD end
     if e.is_structure then return (e.team == 1) and ui.C_GREEN or ui.C_AMBER end
     return (e.team == 1) and ui.C_AQUA or ui.C_CORAL
 end
@@ -701,8 +708,10 @@ local function place_marker(self, idx, p, e)
     gui.set_enabled(mk.sh, sh > 0.005)
     if sh > 0.005 then ui.set_bar(mk.sh, sh) end
     ui.set_bar(mk.hp, e.hull / math.max(1, e.max_hull))
-    local show_name = e.is_ace or e.is_vip or e.is_structure
-    gui.set_text(mk.name, show_name and (e.display_name or e.name or "") or "")
+    local show_name = e.is_ace or e.is_vip or e.is_structure or e.is_bounty
+    local lbl = e.display_name or e.name or ""
+    if e.is_bounty and not e.is_ace then lbl = "* " .. lbl end
+    gui.set_text(mk.name, show_name and lbl or "")
     return idx + 1
 end
 
@@ -999,10 +1008,30 @@ local function update_hud(self, m, dt)
     gui.set_text(self.txt_meta, string.format("%s T%d  •  %s %d", i18n.t("ship_" .. p.ship_id), p.tier, i18n.t("kills"), m.stats.kills))
     local spd = math.floor((p.cur_speed or 0) + 0.5)
     gui.set_text(self.txt_speed, string.format("%d %s", spd, i18n.t("mps")))
-    gui.set_color(self.txt_speed, p.boosting and ui.C_GOLD or (p.braking and ui.C_AQUA or ui.C_WHITE))
+    gui.set_color(self.txt_speed, (p.slipstream_timer or 0) > 0 and ui.C_AQUA or (p.boosting and ui.C_GOLD or (p.braking and ui.C_AQUA or ui.C_WHITE)))
     local capture_hint = self.want_lock and not mouse_locked() and html5 ~= nil
-    gui.set_text(self.txt_status_hint, capture_hint and i18n.t("mouse_capture_hint") or (set.autofire and i18n.t("autofire_on") or ""))
-    gui.set_color(self.txt_status_hint, capture_hint and ui.C_GOLD or ui.C_DIM)
+    local status_str = ""
+    local status_col = ui.C_DIM
+    if capture_hint then
+        status_str = i18n.t("mouse_capture_hint")
+        status_col = ui.C_GOLD
+    elseif (p.overcharge_timer or 0) > 0 then
+        status_str = string.format("%s %.0fs", i18n.t("buff_overcharge"), p.overcharge_timer)
+        status_col = ui.C_GOLD
+    elseif (p.slipstream_timer or 0) > 0 then
+        status_str = string.format("%s %.1fs", i18n.t("buff_slipstream"), p.slipstream_timer)
+        status_col = ui.C_AQUA
+    elseif (p.zone_rate_mult or 1) > 1.05 then
+        status_str = i18n.t("buff_anomaly")
+        status_col = ui.C_AQUA
+    elseif m.cfg and m.cfg.modifiers and m.cfg.modifiers.mutator_id then
+        status_str = i18n.t("mut_" .. m.cfg.modifiers.mutator_id)
+        status_col = ui.C_AMBER
+    elseif set.autofire then
+        status_str = i18n.t("autofire_on")
+    end
+    gui.set_text(self.txt_status_hint, status_str)
+    gui.set_color(self.txt_status_hint, status_col)
 
     -- Vignette: damage flash + low hull pulse
     local va = 0
@@ -1042,6 +1071,8 @@ local function update_hud(self, m, dt)
         gui.set_enabled(self.lock_ring, in_front)
         if in_front then
             set_pos(self.lock_ring, sx, sy)
+            local snap = 1.0 + (p.lock_anim or 0) * 0.45
+            set_scale(self.lock_ring, snap)
             local t_sh = (lt.max_shield and lt.max_shield > 0) and (lt.shield / lt.max_shield) or 0
             ui.set_bar(self.lock_shield_fill, t_sh)
             ui.set_bar(self.lock_hull_fill, lt.hull / math.max(1, lt.max_hull))
@@ -1067,6 +1098,38 @@ local function update_hud(self, m, dt)
         gui.set_color(self.reticle, RETICLE_NEUTRAL)
     end
     gui.set_enabled(self.reticle, p.alive)
+    if p.alive then
+        local rk = 1.0 + (p.shot_kick or 0) * 0.08
+        set_scale(self.reticle, rk)
+    end
+
+    -- Directional hurt & incoming missile indicators around the reticle
+    local show_hurt_dir = p.alive and m.hurt_timer > 0 and m.hurt_from ~= nil
+    gui.set_enabled(self.dmg_dir_arrow, show_hurt_dir)
+    if show_hurt_dir then
+        local hx, hy, hf = camera_rig.world_to_screen(m.hurt_from.x, m.hurt_from.y, m.hurt_from.z)
+        local dx, dy = hx - 960, hy - 540
+        local len = math.sqrt(dx * dx + dy * dy)
+        if len < 1e-3 then dx, dy, len = 0, -1, 1 end
+        local nx, ny = dx / len, dy / len
+        set_pos(self.dmg_dir_arrow, 960 + nx * 155, 540 + ny * 155)
+        tmp_rot.z = math.deg(math.atan2(ny, nx) - math.pi * 0.5)
+        gui.set_rotation(self.dmg_dir_arrow, tmp_rot)
+        ui.set_alpha_color(self.dmg_dir_arrow, ui.C_CORAL, math.min(1.0, m.hurt_timer / 0.4))
+    end
+    local show_msl_dir = p.alive and m.missile_warning and m.missile_dir ~= nil
+    gui.set_enabled(self.msl_dir_arrow, show_msl_dir)
+    if show_msl_dir then
+        local mx, my = camera_rig.world_to_screen(m.missile_dir.x, m.missile_dir.y, m.missile_dir.z)
+        local dx, dy = mx - 960, my - 540
+        local len = math.sqrt(dx * dx + dy * dy)
+        if len < 1e-3 then dx, dy, len = 0, -1, 1 end
+        local nx, ny = dx / len, dy / len
+        set_pos(self.msl_dir_arrow, 960 + nx * 185, 540 + ny * 185)
+        tmp_rot.z = math.deg(math.atan2(ny, nx) - math.pi * 0.5)
+        gui.set_rotation(self.msl_dir_arrow, tmp_rot)
+        ui.set_alpha_color(self.msl_dir_arrow, ui.C_GOLD, 0.55 + 0.45 * math.abs(math.sin(m.time_elapsed * 16.0)))
+    end
 
     -- Hit marker + kill popup
     if m.hit_marker_timer > 0 then
@@ -1172,19 +1235,26 @@ local function update_hud(self, m, dt)
         end
     end
     -- Pickups
-    for i = 1, 3 do
+    for i = 1, 4 do
         local pn = self.pickup_nodes[i]
         local pk = m.pickups[i]
         if pk and pk.active then
             local sx, sy, f = camera_rig.world_to_screen(pk.pos.x, pk.pos.y, pk.pos.z)
             local on = f and sx > 60 and sx < 1860 and sy > 60 and sy < 1020
-                and math3d.vec_dist_sq(p.pos, pk.pos) < 220 * 220
+                and math3d.vec_dist_sq(p.pos, pk.pos) < 240 * 240
             gui.set_enabled(pn.box, on)
             if on then
                 set_pos(pn.box, sx, sy)
-                local rep = pk.kind == "repair"
-                gui.set_color(pn.box, rep and ui.C_GREEN or ui.C_AQUA)
-                gui.set_text(pn.txt, rep and "+" or "E")
+                if pk.kind == "repair" then
+                    gui.set_color(pn.box, ui.C_GREEN)
+                    gui.set_text(pn.txt, "+")
+                elseif pk.kind == "overcharge" then
+                    gui.set_color(pn.box, ui.C_GOLD)
+                    gui.set_text(pn.txt, "*")
+                else
+                    gui.set_color(pn.box, ui.C_AQUA)
+                    gui.set_text(pn.txt, "E")
+                end
             end
         else
             gui.set_enabled(pn.box, false)
@@ -1227,7 +1297,9 @@ function init(self)
     self.stick_id = nil
     self.held = {}
     self.keys = {}
-    self.gp = { l = 0, r = 0, u = 0, d = 0 }
+    self.gp = { l = 0, r = 0, u = 0, d = 0, rl = 0, rr = 0, ru = 0, rd = 0 }
+    self.tap_sl_t = -1
+    self.tap_sr_t = -1
     self.star_anim = {}
     self.flash = {}
     self.safe = { l = 0, r = 0, t = 0, b = 0 }
@@ -1264,15 +1336,25 @@ local function update_mouse_lock(self, m, dt)
         return
     end
     self.had_lock = locked
-    -- Uncaptured fallback: keep turning while the cursor rests at a screen edge.
+    -- Uncaptured fallback: progressive turning near screen edges.
     if not locked and self.last_mx then
         local w, h = window.get_size()
         if w > 0 and h > 0 then
             local nx, ny = self.last_mx / w, self.last_my / h
-            if nx < EDGE_ZONE then input_state.aim_dx = input_state.aim_dx - EDGE_RATE * dt end
-            if nx > 1 - EDGE_ZONE then input_state.aim_dx = input_state.aim_dx + EDGE_RATE * dt end
-            if ny < EDGE_ZONE then input_state.aim_dy = input_state.aim_dy - EDGE_RATE * dt end
-            if ny > 1 - EDGE_ZONE then input_state.aim_dy = input_state.aim_dy + EDGE_RATE * dt end
+            if nx < EDGE_ZONE then
+                local k = (EDGE_ZONE - nx) / EDGE_ZONE
+                input_state.aim_dx = input_state.aim_dx - EDGE_RATE * (k * k) * dt
+            elseif nx > 1 - EDGE_ZONE then
+                local k = (nx - (1 - EDGE_ZONE)) / EDGE_ZONE
+                input_state.aim_dx = input_state.aim_dx + EDGE_RATE * (k * k) * dt
+            end
+            if ny < EDGE_ZONE then
+                local k = (EDGE_ZONE - ny) / EDGE_ZONE
+                input_state.aim_dy = input_state.aim_dy - EDGE_RATE * (k * k) * dt
+            elseif ny > 1 - EDGE_ZONE then
+                local k = (ny - (1 - EDGE_ZONE)) / EDGE_ZONE
+                input_state.aim_dy = input_state.aim_dy + EDGE_RATE * (k * k) * dt
+            end
         end
     end
 end
@@ -1331,12 +1413,20 @@ function update(self, dt)
     if m.paused then return end
     if not m.finished then
         sync_keys(self)
-        -- Gamepad steering overrides when active
+        -- Gamepad steering overrides when active (left or right stick, smooth radial deadzone)
         if input_state.device == "gamepad" then
             local gx = self.gp.r - self.gp.l
             local gy = self.gp.u - self.gp.d
+            local rx = self.gp.rr - self.gp.rl
+            local ry = self.gp.ru - self.gp.rd
+            if (rx * rx + ry * ry) > (gx * gx + gy * gy) then gx, gy = rx, ry end
             local mag = math.sqrt(gx * gx + gy * gy)
-            if mag < 0.15 then gx, gy = 0, 0 end
+            if mag < 0.14 then
+                gx, gy = 0, 0
+            else
+                local scaled = math.min(1.0, (mag - 0.14) / 0.86) / mag
+                gx, gy = gx * scaled, gy * scaled
+            end
             input_state.steer_x, input_state.steer_y = gx, gy
         end
     end
@@ -1351,12 +1441,15 @@ local function pick_action(self, x, y)
     return nil
 end
 
-local function trigger_action(id)
+local function trigger_action(id, dir)
     poki.gameplay_start()
-    if id == "dash" then input_state.dash = true
+    if id == "dash" then
+        input_state.dash = true
+        if dir then input_state.dash_dir = dir end
     elseif id == "missile" then input_state.missile = true
     elseif id == "mod1" then input_state.mod1 = true
     elseif id == "mod2" then input_state.mod2 = true
+    elseif id == "cycle" then input_state.cycle_target = true
     end
 end
 
@@ -1364,10 +1457,16 @@ local function stick_update(self, x, y)
     local dx, dy = x - self.stick_origin.x, y - self.stick_origin.y
     local max_r = 90.0
     local d = math.sqrt(dx * dx + dy * dy)
-    if d > max_r then dx, dy = dx * max_r / d, dy * max_r / d end
+    if d > max_r then dx, dy = dx * max_r / d, dy * max_r / d; d = max_r end
     set_pos(self.stick_knob, dx, dy)
-    input_state.steer_x = dx / max_r
-    input_state.steer_y = dy / max_r
+    local norm = d / max_r
+    if norm < 0.08 or d < 1e-4 then
+        input_state.steer_x, input_state.steer_y = 0, 0
+    else
+        local s = (norm - 0.08) / 0.92
+        input_state.steer_x = (dx / d) * s
+        input_state.steer_y = (dy / d) * s
+    end
 end
 
 local function touch_pressed(self, id, x, y)
@@ -1426,7 +1525,28 @@ function on_input(self, action_id, action)
     }
     local k = KEYMAP[action_id]
     if k then
-        if action.pressed then self.keys[k] = true; poki.gameplay_start() end
+        if action.pressed then
+            self.keys[k] = true
+            poki.gameplay_start()
+            if k == "sl" or k == "sr" then
+                local now = socket.gettime()
+                if k == "sl" then
+                    if (now - (self.tap_sl_t or -1)) <= DOUBLE_TAP_WINDOW then
+                        trigger_action("dash", 1)
+                        self.tap_sl_t = -1
+                    else
+                        self.tap_sl_t = now
+                    end
+                else
+                    if (now - (self.tap_sr_t or -1)) <= DOUBLE_TAP_WINDOW then
+                        trigger_action("dash", -1)
+                        self.tap_sr_t = -1
+                    else
+                        self.tap_sr_t = now
+                    end
+                end
+            end
+        end
         if action.released then self.keys[k] = false end
         if input_state.device == "touch" then input_state.device = "mouse" end
         return true
@@ -1440,12 +1560,16 @@ function on_input(self, action_id, action)
     if action_id == H.MISSILE and action.pressed then trigger_action("missile") return true end
     if action_id == H.MOD1 and action.pressed then trigger_action("mod1") return true end
     if action_id == H.MOD2 and action.pressed then trigger_action("mod2") return true end
+    if action_id == H.CYCLE and action.pressed then trigger_action("cycle") return true end
 
-    -- Gamepad
-    if action_id == H.GP_L or action_id == H.GP_R or action_id == H.GP_U or action_id == H.GP_D then
+    -- Gamepad (left stick + right stick)
+    if action_id == H.GP_L or action_id == H.GP_R or action_id == H.GP_U or action_id == H.GP_D
+        or action_id == H.GP_RL or action_id == H.GP_RR or action_id == H.GP_RU or action_id == H.GP_RD then
         local v = action.value or 0
         if action_id == H.GP_L then self.gp.l = v elseif action_id == H.GP_R then self.gp.r = v
-        elseif action_id == H.GP_U then self.gp.u = v else self.gp.d = v end
+        elseif action_id == H.GP_U then self.gp.u = v elseif action_id == H.GP_D then self.gp.d = v
+        elseif action_id == H.GP_RL then self.gp.rl = v elseif action_id == H.GP_RR then self.gp.rr = v
+        elseif action_id == H.GP_RU then self.gp.ru = v else self.gp.rd = v end
         if v > 0.2 then input_state.device = "gamepad"; poki.gameplay_start() end
         return true
     end

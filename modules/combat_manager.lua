@@ -42,12 +42,18 @@ function M.break_missile_locks(target_entity)
 end
 
 function M.has_incoming_missile(entity)
-    if not entity then return false, 0 end
+    if not entity then return false, 0, nil end
     local count = 0
+    local nearest, best_sq = nil, 1e18
     for i = 1, #active_missiles do
-        if active_missiles[i].target == entity then count = count + 1 end
+        local m = active_missiles[i]
+        if m.target == entity then
+            count = count + 1
+            local d_sq = math3d.vec_dist_sq(entity.pos, m.pos)
+            if d_sq < best_sq then best_sq = d_sq; nearest = m.pos end
+        end
     end
-    return count > 0, count
+    return count > 0, count, nearest
 end
 
 local function is_hostile(a, b)
@@ -175,6 +181,7 @@ function M.apply_damage(target, raw_damage, weapon_type, attacker)
     end
 
     local before = (target.shield or 0) + target.hull
+    local shield_broken = false
     if target.shield and target.shield > 0 then
         local shield_dmg = dmg * mult.shield
         if target.shield >= shield_dmg then
@@ -183,6 +190,7 @@ function M.apply_damage(target, raw_damage, weapon_type, attacker)
         else
             local overflow_ratio = (shield_dmg - target.shield) / shield_dmg
             target.shield = 0
+            shield_broken = true
             target.hull = target.hull - dmg * overflow_ratio * mult.hull
         end
     else
@@ -191,6 +199,14 @@ function M.apply_damage(target, raw_damage, weapon_type, attacker)
     local dealt = before - math.max(0, (target.shield or 0)) - math.max(0, target.hull)
 
     local is_kill = target.hull <= 0
+    if shield_broken and not is_kill then
+        pool_manager.spawn_shockwave(target.pos, 0.30, 0.88, 1.0, (target.radius or 4) * 3.0, 0.35)
+        pool_manager.spawn_hit_sparks(target.pos, nil, true, 6, { 0.35, 0.92, 1.0 })
+        if target.is_player or (attacker and attacker.is_player) then
+            audio.play("shield_hit", 0.65, 1.25)
+        end
+        if cb.on_shield_break then cb.on_shield_break(target, attacker) end
+    end
     if cb.on_hit then cb.on_hit(target, attacker, dealt, is_kill, weapon_type) end
 
     if is_kill then
@@ -236,11 +252,19 @@ end
 -- Soft lock: enemy closest to the screen centre inside the lock circle.
 function M.acquire_player_lock(player, ships, structures, radius_px)
     if not player or not player.alive then return nil end
+    local prev = player.locked_target
+    if (player.manual_lock_timer or 0) > 0 and prev and lockable(player, prev) then
+        local max_range_sq = (player.weapon_range * 1.35) ^ 2
+        if math3d.vec_dist_sq(player.pos, prev.pos) <= max_range_sq then
+            local _, _, in_front = camera_rig.world_to_screen(prev.pos.x, prev.pos.y, prev.pos.z)
+            if in_front then return prev end
+        end
+        player.manual_lock_timer = 0
+    end
     local best = nil
     local lock_r = radius_px or LOCK_SCREEN_RADIUS
     local best_score = lock_r * lock_r
-    local max_range_sq = (player.weapon_range * 1.2) ^ 2
-    local prev = player.locked_target
+    local max_range_sq = (player.weapon_range * 1.25) ^ 2
 
     local function check(c)
         if not lockable(player, c) then return end
@@ -252,6 +276,7 @@ function M.acquire_player_lock(player, ships, structures, radius_px)
         local dy = sy - 540.0
         local scr_sq = dx * dx + dy * dy
         if c == prev then scr_sq = scr_sq * 0.55 end -- stickiness
+        if c.is_ace or c.is_vip or c.is_bounty then scr_sq = scr_sq * 0.85 end
         if scr_sq < best_score then
             best_score = scr_sq
             best = c
@@ -261,9 +286,48 @@ function M.acquire_player_lock(player, ships, structures, radius_px)
     if structures then
         for i = 1, #structures do check(structures[i]) end
     end
-    if best and best ~= prev then audio.play("lock", 0.35) end
+    if best and best ~= prev then
+        audio.play("lock", 0.35)
+        player.lock_anim = 1.0
+    end
     player.locked_target = best
     return best
+end
+
+-- Manual target cycle (C / MMB / D-pad): cycles through visible hostile targets.
+function M.cycle_player_lock(player, ships, structures)
+    if not player or not player.alive then return nil end
+    local candidates = {}
+    local max_range_sq = (player.weapon_range * 1.55) ^ 2
+    local function add(c)
+        if not lockable(player, c) then return end
+        local d_sq = math3d.vec_dist_sq(player.pos, c.pos)
+        if d_sq > max_range_sq then return end
+        local sx, sy, in_front = camera_rig.world_to_screen(c.pos.x, c.pos.y, c.pos.z)
+        if not in_front then return end
+        local dx, dy = sx - 960.0, sy - 540.0
+        candidates[#candidates + 1] = { ent = c, score = dx * dx + dy * dy + d_sq * 0.2 }
+    end
+    for i = 1, #ships do add(ships[i]) end
+    if structures then
+        for i = 1, #structures do add(structures[i]) end
+    end
+    if #candidates == 0 then return nil end
+    table.sort(candidates, function(a, b) return a.score < b.score end)
+    local cur = player.locked_target
+    local next_idx = 1
+    for i = 1, #candidates do
+        if candidates[i].ent == cur then
+            next_idx = (i % #candidates) + 1
+            break
+        end
+    end
+    local picked = candidates[next_idx].ent
+    player.locked_target = picked
+    player.manual_lock_timer = 2.6
+    player.lock_anim = 1.0
+    audio.play("lock", 0.45, 1.15)
+    return picked
 end
 
 -- ================================================================== FIRING
@@ -277,7 +341,10 @@ end
 --- Fire primary weapon. target: entity for lead aim (optional); aim_point: fallback point.
 function M.fire_primary(ship, target, aim_point)
     if not ship.alive or not ship.has_weapon or ship.fire_cd > 0 then return false end
-    local rate = ship.weapon_rate * ((ship.overdrive_timer or 0) > 0 and modules_db.MODULES.overdrive.rate_mult or 1.0)
+    local rate = ship.weapon_rate
+        * ((ship.overdrive_timer or 0) > 0 and modules_db.MODULES.overdrive.rate_mult or 1.0)
+        * ((ship.overcharge_timer or 0) > 0 and 1.35 or 1.0)
+        * (ship.zone_rate_mult or 1.0)
     ship.fire_cd = 1.0 / rate
 
     local target_pos
@@ -294,7 +361,7 @@ function M.fire_primary(ship, target, aim_point)
         target_pos = ship.pos + ship.forward * ship.weapon_range
     end
 
-    local dmg_mult = ship.dmg_mult or 1.0
+    local dmg_mult = (ship.dmg_mult or 1.0) * ((ship.overcharge_timer or 0) > 0 and 1.35 or 1.0)
     if (ship.cloak_timer or 0) > 0 then
         dmg_mult = dmg_mult * modules_db.MODULES.cloak.ambush_mult
         break_cloak(ship)
@@ -325,6 +392,7 @@ function M.fire_primary(ship, target, aim_point)
     end
 
     if ship.is_player then
+        ship.shot_kick = (style.mesh == "railgun") and 1.0 or ((style.mesh == "kinetic") and 0.45 or 0.25)
         local sfx = (ship.weapon_type == "plasma" and "laser") or ship.weapon_type
         audio.play(sfx, 0.42)
     end
@@ -375,7 +443,7 @@ end
 function M.activate_dash(ship, sign)
     if not ship.alive or ship.dash_cd > 0 then return false end
     local cfg = modules_db.DASH
-    ship.dash_cd = cfg.cooldown
+    ship.dash_cd = cfg.cooldown * (ship.cd_mult or 1.0)
     ship.dash_timer = cfg.duration
     ship.dash_duration = cfg.duration
     ship.dash_roll_sign = sign or ((math.random() < 0.5) and 1 or -1)
@@ -408,8 +476,9 @@ function M.activate_module(ship, slot_idx, ships, structures)
     if not mod_id or ship[cd_key] > 0 then return false end
     local cfg = modules_db.MODULES[mod_id]
     if not cfg then return false end
-    ship[cd_key] = cfg.cooldown
-    ship[cd_key .. "_max"] = cfg.cooldown
+    local cd = cfg.cooldown * (ship.cd_mult or 1.0)
+    ship[cd_key] = cd
+    ship[cd_key .. "_max"] = cd
     local loud = ship.is_player
 
     if mod_id == "microwarp" then

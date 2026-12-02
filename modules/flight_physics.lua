@@ -86,6 +86,7 @@ end
 -- Throttle + energy. ctl = { boost = bool, brake = bool }
 local function update_throttle(ship, ctl, dt)
     local ab = modules_db.AFTERBURNER
+    local regen_mult = (ship.energy_regen_mult or 1.0) * (((ship.overcharge_timer or 0) > 0) and 1.6 or 1.0)
     local wants_boost = ctl.boost and (ship.max_energy or 0) > 0 and not ctl.brake
     if wants_boost and ship.energy > 0 and (ship.boosting or ship.energy >= ab.min_to_start) then
         if not ship.boosting then ship.boost_started = true end
@@ -95,9 +96,9 @@ local function update_throttle(ship, ctl, dt)
     else
         ship.boosting = false
         if ship.energy_delay > 0 then
-            ship.energy_delay = ship.energy_delay - dt
+            ship.energy_delay = math.max(0, ship.energy_delay - dt * regen_mult)
         elseif ship.energy < ship.max_energy then
-            ship.energy = math.min(ship.max_energy, ship.energy + ab.regen * dt)
+            ship.energy = math.min(ship.max_energy, ship.energy + ab.regen * regen_mult * dt)
         end
     end
     ship.braking = ctl.brake and not ship.boosting
@@ -110,10 +111,11 @@ local function update_throttle(ship, ctl, dt)
     elseif ship.braking then
         target = ship.speed * modules_db.BRAKE.speed_mult
     end
+    if (ship.slipstream_timer or 0) > 0 then target = target * 1.28 end
     if ship.speed_mult then target = target * ship.speed_mult end
     local cur = ship.cur_speed or ship.speed
-    local rate = (target > cur) and ship.speed * 2.4 or ship.speed * 1.8
-    if ship.dash_timer > 0 then rate = ship.speed * 8.0 end
+    local rate = (target > cur) and ship.speed * 2.8 or ship.speed * 2.0
+    if ship.dash_timer > 0 or (ship.slipstream_timer or 0) > 0 then rate = ship.speed * 8.5 end
     if target > cur then
         cur = math.min(target, cur + rate * dt)
     else
@@ -136,7 +138,13 @@ local function integrate(ship, strafe_in, bank, dt)
     if rl < 1e-4 then rx, rz, rl = 1, 0, 1 end
     rx, rz = rx / rl, rz / rl
     local target_strafe = (strafe_in or 0) * (ship.strafe_speed or 0)
-    ship.strafe_vel = math3d.lerp(ship.strafe_vel or 0, target_strafe, math.min(1.0, dt * 6.0))
+    if (ship.dash_timer or 0) > 0 and (ship.dash_duration or 0) > 0 then
+        local dp = ship.dash_timer / ship.dash_duration
+        local snap = -(ship.dash_roll_sign or 1) * math.max(22.0, (ship.strafe_speed or 14) * 1.75) * dp
+        target_strafe = target_strafe + snap
+    end
+    local strafe_blend = (ship.dash_timer and ship.dash_timer > 0) and 14.0 or 7.5
+    ship.strafe_vel = math3d.lerp(ship.strafe_vel or 0, target_strafe, math.min(1.0, dt * strafe_blend))
 
     local spd = ship.cur_speed or ship.speed
     local v = ship.vel
@@ -232,9 +240,9 @@ function M.update_player_aim(ship, aim_dir, inp, dt)
     local f = ship.forward
     local d = math3d.clamp(f.x * aim_dir.x + f.y * aim_dir.y + f.z * aim_dir.z, -1, 1)
     local angle = math.acos(d)
-    local max_rate = ship.turn_rate * 0.8 * turn_mult(ship)
-    local target_w = math.min(max_rate, angle * 5.0)
-    ship.ang_vel = math3d.lerp(ship.ang_vel or 0, target_w, math.min(1.0, (ship.agility or 7) * 1.4 * dt))
+    local max_rate = ship.turn_rate * 0.90 * turn_mult(ship)
+    local target_w = math.min(max_rate, angle * 9.0)
+    ship.ang_vel = math3d.lerp(ship.ang_vel or 0, target_w, math.min(1.0, (ship.agility or 7) * 1.85 * dt))
     if angle > 1e-4 then
         local frac = math.min(1.0, ship.ang_vel * dt / angle)
         ship.forward = math3d.rotate_towards(f, aim_dir, frac)

@@ -22,6 +22,7 @@ local STAT_SPECS = {
 local MODE_COLOR = {
     tutorial = ui.C_GOLD, hunt = ui.C_CORAL, race = ui.C_GOLD, tdm = ui.C_AQUA, domination = ui.C_AMBER,
     survival = ui.C_GREEN, escort = ui.C_GREEN, ace = ui.C_PURPLE, boss = ui.C_CORAL,
+    intercept = ui.C_AMBER, koth = ui.C_PURPLE,
 }
 
 local tmp_scale = vmath.vector3(1, 1, 1)
@@ -229,6 +230,12 @@ local function refresh_skirmish(self)
         gui.set_text(card.lbl, unlocked and i18n.t("play") or fmt("unlock_level", p.unlock_level))
         gui.set_color(card.btn, unlocked and ui.C_GREEN or ui.C_CARD)
         gui.set_enabled(card.lock, not unlocked)
+    end
+    local muts = campaign_db.MUTATORS or {}
+    local mut = muts[self.skirm_mutator_idx or 1]
+    if mut and self.skirm.lbl_mut then
+        gui.set_text(self.skirm.lbl_mut, i18n.t("mutator") .. ": " .. i18n.t("mut_" .. mut.id))
+        gui.set_color(self.skirm.btn_mut, mut.id == "normal" and ui.C_ELEV or ui.C_AMBER)
     end
     gui.set_text(self.skirm.title, i18n.t("skirmish"))
     gui.set_text(self.skirm.info, fmt("skirmish_info", math.max(1, math.min(9, 1 + math.floor(s.level / 2)))))
@@ -587,24 +594,36 @@ end
 local function build_skirmish(self)
     local k = {}
     k.root = ui.box(self.root, 0, 0, 0, 0, vmath.vector4(0, 0, 0, 0))
-    k.title = ui.text(k.root, 960, 930, "", 0.8, ui.C_AQUA)
-    k.info = ui.text(k.root, 960, 870, "", 0.38, ui.C_DIM)
+    k.title = ui.text(k.root, 960, 940, "", 0.78, ui.C_AQUA)
+    k.info = ui.text(k.root, 960, 885, "", 0.36, ui.C_DIM)
+    _, k.btn_mut, k.lbl_mut = ui.button(self.druid, k.root, 1570, 910, 440, 62, "", ui.C_ELEV, "panel_rounded", function()
+        local n = #(campaign_db.MUTATORS or {})
+        if n > 0 then
+            self.skirm_mutator_idx = ((self.skirm_mutator_idx or 1) % n) + 1
+            refresh(self)
+        end
+    end, 0.36)
     k.cards = {}
-    for i = 1, 4 do
-        local x = 300 + (i - 1) * 440
+    for i = 1, #campaign_db.SKIRMISH do
+        local col = (i - 1) % 3
+        local row = math.floor((i - 1) / 3)
+        local x = 400 + col * 560
+        local y = 665 - row * 345
         local card = {}
-        local bg = ui.box(k.root, x, 520, 410, 560, ui.C_BG, "panel_rounded")
-        card.title = ui.text(bg, 0, 230, "", 0.52, ui.C_WHITE)
-        card.desc = ui.para(bg, -180, 180, "", 0.36, ui.C_DIM, 360)
-        card.lock = ui.box(bg, 0, -110, 64, 64, ui.C_DIM, "padlock")
+        local bg = ui.box(k.root, x, y, 520, 315, ui.C_BG, "panel_rounded")
+        card.title = ui.text(bg, 0, 114, "", 0.48, ui.C_WHITE)
+        card.desc = ui.para(bg, -230, 76, "", 0.32, ui.C_DIM, 460)
+        card.lock = ui.box(bg, 190, 114, 42, 42, ui.C_DIM, "padlock")
         local preset = campaign_db.SKIRMISH[i]
-        _, card.btn, card.lbl = ui.button(self.druid, bg, 0, -220, 340, 84, "", ui.C_GREEN, "panel_rounded", function()
+        _, card.btn, card.lbl = ui.button(self.druid, bg, 0, -102, 440, 68, "", ui.C_GREEN, "panel_rounded", function()
             if progress.get().level >= preset.unlock_level then
-                msg.post("/controller#main", "start_skirmish", { id = preset.id })
+                local muts = campaign_db.MUTATORS or {}
+                local mut = muts[self.skirm_mutator_idx or 1]
+                msg.post("/controller#main", "start_skirmish", { id = preset.id, mutator = mut and mut.id or "normal" })
             else
                 audio.play("error", 0.4)
             end
-        end, 0.5)
+        end, 0.44)
         k.cards[i] = card
     end
     _, _, k.lbl_back = ui.button(self.druid, k.root, 180, 75, 280, 80, "", ui.C_ELEV, "panel_rounded", function() go_screen(self, "hub") end, 0.5)
@@ -882,6 +901,7 @@ function init(self)
     self.hg_tab = 1
     self.sel_sector = 1
     self.sel_mission = "s1m1"
+    self.skirm_mutator_idx = 1
     self.settings_open = false
     self.toast_timer = 0
     self.mobile = is_mobile_platform()

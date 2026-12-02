@@ -106,7 +106,16 @@ function M.set_focus_paused(paused)
     sync_ambient_pause()
 end
 
-function M.play(name, gain)
+local PITCH_JITTER = {
+    laser = 0.08,
+    kinetic = 0.08,
+    railgun = 0.05,
+    hit = 0.10,
+    shield_hit = 0.09,
+    explosion = 0.10,
+}
+
+function M.play(name, gain, pitch)
     if muted or ad_paused or focus_paused then return end
     if not interaction_seen then M.on_user_interaction() end
     local now = socket.gettime()
@@ -119,7 +128,12 @@ function M.play(name, gain)
     local trim = MIX[name] or 1.0
     if duck_timer > 0 and DUCKED[name] then trim = trim * 0.55 end
     if name == "alarm" then duck_timer = 0.55 end
-    sound.play("/audio#" .. name, { gain = (gain or 0.7) * trim })
+    local spd = pitch
+    if not spd then
+        local j = PITCH_JITTER[name]
+        if j then spd = 1.0 + (math.random() * 2 - 1) * j end
+    end
+    sound.play("/audio#" .. name, { gain = (gain or 0.7) * trim, speed = spd or 1.0 })
 end
 
 function M.update(dt)

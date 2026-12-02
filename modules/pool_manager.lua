@@ -38,6 +38,7 @@ M.VFX_POOL = 72
 M.ASTEROID_POOL = 40
 M.RING_POOL = 16
 M.DEBRIS_POOL = 28
+M.PICKUP_POOL = 4
 
 local PILOT_MESHES = {
     wasp = true, phantom = true, falcon = true, raptor = true, bastion = true, aegis = true,
@@ -239,8 +240,8 @@ function M.init()
         }
     end
 
-    -- 3 Arena Pickup Spheres
-    for i = 1, 3 do
+    -- Arena Pickup Spheres
+    for i = 1, M.PICKUP_POOL do
         local id = factory.create("/factories#pickup", HIDE_POS)
         local entry = {
             id = id,
@@ -673,6 +674,8 @@ function M.configure_pickup_visual(slot, kind, active)
     if active then
         if kind == "repair" then
             slot.r, slot.g, slot.b = 0.28, 0.95, 0.55
+        elseif kind == "overcharge" then
+            slot.r, slot.g, slot.b = 1.0, 0.78, 0.16
         else
             slot.r, slot.g, slot.b = 0.15, 0.88, 1.0
         end
@@ -854,8 +857,10 @@ function M.hide_all()
         M.configure_ship_visual(pools.ships[i], "wasp", 1, 1, 1, false)
         go.set_position(HIDE_POS, pools.ships[i].id)
     end
-    for i = 1, #pools.lasers do
-        if pools.lasers[i].active then M.release_laser(pools.lasers[i]) end
+    for _, list in pairs(pools.lasers) do
+        for i = 1, #list do
+            if list[i].active then M.release_laser(list[i]) end
+        end
     end
     for i = 1, #pools.missiles do
         if pools.missiles[i].active then M.release_missile(pools.missiles[i]) end

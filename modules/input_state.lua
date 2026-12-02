@@ -18,9 +18,11 @@ local M = {
     brake = false,
     -- One-shot presses (cleared each frame)
     dash = false,
+    dash_dir = 0,
     missile = false,
     mod1 = false,
     mod2 = false,
+    cycle_target = false,
     -- Last active device: "mouse", "touch", "gamepad"
     device = "mouse",
     any_input = false,
@@ -30,9 +32,11 @@ function M.clear_edges()
     M.aim_dx = 0
     M.aim_dy = 0
     M.dash = false
+    M.dash_dir = 0
     M.missile = false
     M.mod1 = false
     M.mod2 = false
+    M.cycle_target = false
 end
 
 function M.reset()

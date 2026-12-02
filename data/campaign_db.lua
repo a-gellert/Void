@@ -128,15 +128,31 @@ end
 M.TOTAL_STARS = #list * 3
 
 -- Skirmish (quick battle) presets. Difficulty and bot tier are scaled by pilot level.
+local ALL_ARENAS = { "rift", "belt", "nebula", "crystal", "foundry", "glacier", "nexus", "drydock", "graveyard", "caldera", "ring", "citadel", "maelstrom" }
+local STATION_ARENAS = { "rift", "nebula", "crystal", "foundry", "glacier", "nexus", "drydock", "graveyard", "caldera", "ring", "citadel" }
+
 M.SKIRMISH = {
-    { id = "sk_tdm", mode = "tdm", layout_cycle = { "rift", "belt", "nebula", "crystal", "foundry", "glacier", "nexus", "drydock", "graveyard", "caldera", "ring" }, allies = 3, enemies = 4,
+    { id = "sk_tdm", mode = "tdm", layout_cycle = ALL_ARENAS, allies = 3, enemies = 4,
       params = { target_score = 12 }, time_limit = 210, unlock_level = 1 },
-    { id = "sk_dom", mode = "domination", layout_cycle = { "rift", "belt", "nebula", "crystal", "foundry", "glacier", "nexus", "drydock", "graveyard", "caldera", "ring" }, allies = 3, enemies = 4,
+    { id = "sk_dom", mode = "domination", layout_cycle = ALL_ARENAS, allies = 3, enemies = 4,
       params = { target_score = 100 }, time_limit = 210, unlock_level = 2 },
-    { id = "sk_survival", mode = "survival", layout_cycle = { "rift", "nebula", "crystal", "foundry", "glacier", "nexus", "drydock", "graveyard", "caldera", "ring" }, allies = 2, enemies = 0,
+    { id = "sk_intercept", mode = "intercept", layout_cycle = ALL_ARENAS, allies = 2, enemies = 0,
+      params = { convoys = 2, escorts = 2, speed = 5.2 }, time_limit = 220, unlock_level = 2 },
+    { id = "sk_koth", mode = "koth", layout_cycle = ALL_ARENAS, allies = 3, enemies = 4,
+      params = { target_score = 100 }, time_limit = 210, unlock_level = 3 },
+    { id = "sk_survival", mode = "survival", layout_cycle = STATION_ARENAS, allies = 2, enemies = 0,
       params = { waves = 99, endless = true, kamikaze = 0.3 }, time_limit = 900, unlock_level = 3 },
     { id = "sk_boss", mode = "boss", layout_cycle = { "wreck" }, allies = 3, enemies = 0,
       params = { mk = 1 }, time_limit = 200, unlock_level = 5 },
+}
+
+-- Skirmish environmental mutators (cycled on the Skirmish screen).
+M.MUTATORS = {
+    { id = "normal", modifiers = {} },
+    { id = "ion_storm", modifiers = { shield_regen = 0.5, ion_storm = true } },
+    { id = "solar_surge", modifiers = { energy_regen = 1.65, cooldown = 0.75 } },
+    { id = "hyper_flux", modifiers = { speed = 1.22 } },
+    { id = "glass_cannon", modifiers = { dmg_mult = 1.5 } },
 }
 
 return M

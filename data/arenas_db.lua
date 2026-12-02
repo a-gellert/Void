@@ -159,6 +159,7 @@ M.LAYOUTS.rift = {
         { kind = "repair", x = 0, y = -45, z = 0, radius = 9.0, respawn = 18.0 },
         { kind = "charge", x = 80, y = 18, z = -16, radius = 9.0, respawn = 18.0 },
         { kind = "repair", x = -72, y = 22, z = -14, radius = 9.0, respawn = 18.0 },
+        { kind = "overcharge", x = 0, y = 92, z = 0, radius = 9.0, respawn = 22.0 },
     },
     spawns = STD_SPAWNS,
     rings = ring_loop(0, 14, 0, 165, 190, 34, 12, math.pi * 0.5, 0.18),
@@ -195,6 +196,7 @@ do
             { kind = "repair", x = 0, y = -50, z = 80, radius = 9.0, respawn = 18.0 },
             { kind = "charge", x = 55, y = 38, z = -65, radius = 9.0, respawn = 18.0 },
             { kind = "repair", x = -80, y = 38, z = 40, radius = 9.0, respawn = 18.0 },
+            { kind = "overcharge", x = 0, y = 48, z = 0, radius = 9.0, respawn = 22.0 },
         },
         spawns = STD_SPAWNS,
         rings = rings,
@@ -649,6 +651,7 @@ do
         { kind = "repair", x = -70, y = 0, z = 0, radius = 9.0, respawn = 18.0 },
         { kind = "charge", x = 70, y = 0, z = 0, radius = 9.0, respawn = 18.0 },
         { kind = "repair", x = 0, y = -36, z = 0, radius = 9.0, respawn = 18.0 },
+        { kind = "overcharge", x = 0, y = 36, z = 0, radius = 9.0, respawn = 22.0 },
     }
     local gate_collider_x = { kind = "torus", major_r = 4.6, minor_r = 0.52, ax = 1, az = 0 }
     local props = {
@@ -675,6 +678,106 @@ do
         station = { x = 0, y = 0, z = 0, core_radius = 14.0 },
         hollow = nil,
         asteroids = gen_ring_field(8080, 30, 150, 305, 18, keep, 25, { 1, 2, 3, 4, 5 }),
+        props = props,
+        beacons = beacons,
+        pickups = pickups,
+        spawns = STD_SPAWNS,
+        rings = rings,
+        escort_path = path,
+        wave_spawns = WAVE_SPAWNS,
+    }
+end
+
+-- ================================================================== CITADEL
+-- Precursor Citadel: twin aligned slipstream jump gates form a high-speed tunnel
+-- flanked by towering alien monoliths and luminous crystal clusters.
+do
+    local rings = ring_loop(0, 15, 0, 175, 195, 38, 14, 0.0, 0.18)
+    local path = { { -185, -15, 170 }, { -95, 30, 65 }, { 0, 0, -25 }, { 105, -25, -110 }, { 195, 15, -165 } }
+    local beacons = {
+        { id = "A", x = 0, y = 72, z = 0, radius = 24 },
+        { id = "B", x = -135, y = -18, z = -75, radius = 22 },
+        { id = "C", x = 135, y = 18, z = 75, radius = 22 },
+    }
+    local pickups = {
+        { kind = "repair", x = -75, y = 24, z = 0, radius = 9.0, respawn = 17.0 },
+        { kind = "charge", x = 75, y = -24, z = 0, radius = 9.0, respawn = 17.0 },
+        { kind = "overcharge", x = 0, y = -58, z = 0, radius = 9.0, respawn = 22.0 },
+        { kind = "repair", x = 0, y = 0, z = 145, radius = 9.0, respawn = 18.0 },
+    }
+    local gate_collider = { kind = "torus", major_r = 4.6, minor_r = 0.52 }
+    local props = {
+        { model = "gate", x = 0, y = 0, z = 115, scale = 4.2, rot = 0.0, collider = gate_collider, keep_always = true },
+        { model = "gate", x = 0, y = 0, z = -115, scale = 4.2, rot = 0.0, collider = gate_collider, keep_always = true },
+        { model = "monolith", x = -92, y = 42, z = 0, scale = 7.5, rot = 0.3, collider = { r = 1.5 }, keep_r = 12 },
+        { model = "monolith", x = 92, y = -42, z = 0, scale = 7.5, rot = 1.9, collider = { r = 1.5 }, keep_r = 12 },
+        { model = "monolith", x = 0, y = 115, z = -75, scale = 6.5, rot = 1.1, collider = { r = 1.5 }, keep_r = 12 },
+        { model = "monolith", x = 0, y = -115, z = 75, scale = 6.5, rot = 2.7, collider = { r = 1.5 }, keep_r = 12 },
+        { model = "crystal", x = -165, y = 28, z = 95, scale = 14, rot = 0.8, collider = { r = 1.0 }, keep_r = 9 },
+        { model = "crystal", x = 165, y = -28, z = -95, scale = 14, rot = 2.2, collider = { r = 1.0 }, keep_r = 9 },
+        { model = "crystal", x = -155, y = -40, z = -125, scale = 12, rot = 1.5, collider = { r = 1.0 }, keep_r = 9 },
+        { model = "crystal", x = 155, y = 40, z = 125, scale = 12, rot = 0.2, collider = { r = 1.0 }, keep_r = 9 },
+    }
+    local keep = layout_keep(rings, path, beacons, pickups, {
+        { 0, 0, 0, 62 }, { 0, 0, 115, 36 }, { 0, 0, -115, 36 },
+    }, props)
+    M.LAYOUTS.citadel = {
+        id = "citadel",
+        theme = "citadel",
+        station = { x = 0, y = 0, z = 0, core_radius = 16.0 },
+        hollow = nil,
+        asteroids = gen_field(6180, 14, 10, 22, 95, 325, keep, 25, { 2, 5, 3 }),
+        props = props,
+        beacons = beacons,
+        pickups = pickups,
+        spawns = STD_SPAWNS,
+        rings = rings,
+        escort_path = path,
+        wave_spawns = WAVE_SPAWNS,
+    }
+end
+
+-- ================================================================ MAELSTROM
+-- Plasma Maelstrom: chaotic storm vortex with derelict wrecks, volcanic rocks,
+-- drill rigs and outer slipstream gates.
+do
+    local rings = ring_loop(0, 10, 0, 195, 195, 48, 14, 0.3, 0.24)
+    local path = { { -205, 18, 155 }, { -105, -30, 60 }, { 0, 22, -45 }, { 115, -24, -130 }, { 205, 8, -165 } }
+    local beacons = {
+        { id = "A", x = 0, y = 0, z = 0, radius = 24 },
+        { id = "B", x = -145, y = 34, z = 105, radius = 22 },
+        { id = "C", x = 145, y = -34, z = -105, radius = 22 },
+    }
+    local pickups = {
+        { kind = "repair", x = -65, y = -38, z = 48, radius = 9.0, respawn = 17.0 },
+        { kind = "charge", x = 65, y = 38, z = -48, radius = 9.0, respawn = 17.0 },
+        { kind = "overcharge", x = 0, y = 78, z = 0, radius = 9.0, respawn = 21.0 },
+        { kind = "repair", x = 0, y = -74, z = 0, radius = 9.0, respawn = 17.0 },
+    }
+    local hull_colliders = {
+        { -0.2, 0, -3.4, 2.2 }, { 0.1, 0, 0.8, 2.3 },
+        { 0, 0, 4.2, 2.0 }, { 0, 0, 6.2, 1.5 },
+    }
+    local gate_collider_x = { kind = "torus", major_r = 4.6, minor_r = 0.52, ax = 1, az = 0 }
+    local props = {
+        { model = "gate", x = -220, y = 0, z = 0, scale = 4.0, rot = math.pi * 0.5, collider = gate_collider_x, keep_always = true },
+        { model = "gate", x = 220, y = 0, z = 0, scale = 4.0, rot = math.pi * 0.5, collider = gate_collider_x, keep_always = true },
+        { model = "derelict", x = -135, y = 14, z = -95, scale = 5.4, rot = 0.7, colliders = hull_colliders, keep_r = 16 },
+        { model = "derelict", x = 145, y = -18, z = 95, scale = 5.6, rot = 2.4, colliders = hull_colliders, keep_r = 16 },
+        { model = "rig", x = 95, y = 42, z = 128, scale = 5.8, rot = 1.1, collider = { r = 3.2 }, keep_r = 12 },
+        { model = "rig", x = -95, y = -42, z = -128, scale = 5.8, rot = 2.6, collider = { r = 3.2 }, keep_r = 12 },
+        { model = "comet", x = 45, y = 94, z = -85, scale = 8.0, rot = 0.9, collider = { r = 1.5 }, keep_r = 11 },
+        { model = "comet", x = -45, y = -94, z = 85, scale = 8.0, rot = 2.1, collider = { r = 1.5 }, keep_r = 11 },
+    }
+    local keep = layout_keep(rings, path, beacons, pickups, {
+        { 0, 0, 0, 64 }, { -220, 0, 0, 36 }, { 220, 0, 0, 36 },
+    }, props)
+    M.LAYOUTS.maelstrom = {
+        id = "maelstrom",
+        theme = "maelstrom",
+        station = nil,
+        hollow = { x = 0, y = 0, z = 0, scale = 32.0 },
+        asteroids = gen_field(4049, 20, 10, 24, 85, 325, keep, 24, { 4, 5, 3, 4 }),
         props = props,
         beacons = beacons,
         pickups = pickups,
@@ -759,6 +862,16 @@ M.THEMES = {
         clear = { 0.010, 0.024, 0.060 }, stars = { 0.86, 0.94, 1.0, 1.0 },
         dust = { 0.58, 0.74, 1.0 }, nebula = { 0.28, 0.36, 0.96 }, nebula_alpha = 0.18,
         planet = { 0.72, 0.82, 1.0 }, sun = { 1.28, 1.20, 1.06 }, sky_rot = 1.62,
+    },
+    citadel = {
+        clear = { 0.010, 0.046, 0.042 }, stars = { 0.82, 1.0, 0.92, 1.0 },
+        dust = { 0.48, 1.0, 0.80 }, nebula = { 0.12, 0.88, 0.64 }, nebula_alpha = 0.28,
+        planet = { 0.36, 0.95, 0.78 }, sun = { 1.52, 1.38, 0.82 }, sky_rot = 2.55,
+    },
+    maelstrom = {
+        clear = { 0.026, 0.014, 0.064 }, stars = { 0.90, 0.84, 1.0, 1.0 },
+        dust = { 0.55, 0.92, 1.0 }, nebula = { 0.28, 0.72, 1.0 }, nebula_alpha = 0.34,
+        planet = { 0.86, 0.42, 1.0 }, sun = { 1.22, 1.46, 1.72 }, sky_rot = 1.72,
     },
 }
 

@@ -27,6 +27,8 @@ local MODES = {
     domination = require("modules.modes.domination"),
     survival = require("modules.modes.survival"),
     escort = require("modules.modes.escort"),
+    intercept = require("modules.modes.intercept"),
+    koth = require("modules.modes.koth"),
     race = require("modules.modes.race"),
     hunt = require("modules.modes.hunt"),
     ace = require("modules.modes.ace"),
@@ -202,7 +204,12 @@ function api.spawn_ship(opts)
         boosting = false,
         braking = false,
         damage = st.damage,
-        dmg_mult = opts.dmg_mult or 1.0,
+        dmg_mult = (opts.dmg_mult or 1.0) * (match.mod_dmg_mult or 1.0),
+        speed_mult = match.mod_speed_mult or 1.0,
+        energy_regen_mult = match.mod_energy_mult or 1.0,
+        cd_mult = match.mod_cd_mult or 1.0,
+        zone_rate_mult = 1.0,
+        zone_energy_mult = 1.0,
         has_weapon = st.has_weapon,
         weapon_rate = st.weapon_rate,
         weapon_range = st.weapon_range,
@@ -228,6 +235,12 @@ function api.spawn_ship(opts)
         invuln_timer = opts.is_player and 1.0 or 0,
         warp_flash = 0,
         overdrive_timer = 0,
+        overcharge_timer = 0,
+        slipstream_timer = 0,
+        manual_lock_timer = 0,
+        lock_anim = 0,
+        shot_kick = 0,
+        gate_cd = 0,
         dome_timer = 0,
         cloak_timer = 0,
         nano_timer = 0,
@@ -343,6 +356,8 @@ function api.build_environment(opts)
     local keep = opts.keepout or {}
     local keep_r = opts.keep_r or 26
 
+    match.env_anims = {}
+    match.slipstream_gates = {}
     if L.station and not opts.no_station then
         local st = L.station
         local slot = pool_manager.get_asteroid_slot(ast_idx); ast_idx = ast_idx + 1
@@ -350,6 +365,7 @@ function api.build_environment(opts)
         go.set_position(vmath.vector3(st.x, st.y, st.z), slot.id)
         go.set_rotation(vmath.quat(), slot.id)
         go.set_scale(vmath.vector3(1, 1, 1), slot.id)
+        match.env_anims[#match.env_anims + 1] = { id = slot.id, ax = 0, ay = 1, az = 0, spd = 0.08, phase = 0 }
         obstacles[#obstacles + 1] = { x = st.x, y = st.y, z = st.z, r = st.core_radius }
         obstacles[#obstacles + 1] = { kind = "torus", x = st.x, y = st.y, z = st.z, ax = 0, ay = 1, az = 0, major_r = 26, minor_r = 3.5 }
     end
@@ -373,8 +389,13 @@ function api.build_environment(opts)
                 local mesh_key = "mesh" .. math.max(1, math.min(5, a.model or 1))
                 msg.post(slot.urls[mesh_key], "enable")
                 go.set_position(vmath.vector3(a.x, a.y, a.z), slot.id)
-                go.set_rotation(vmath.quat_rotation_y(a.x * 0.37 + a.z * 0.11), slot.id)
+                local phase = a.x * 0.37 + a.z * 0.11
+                go.set_rotation(vmath.quat_rotation_y(phase), slot.id)
                 go.set_scale(vmath.vector3(a.r, a.r, a.r), slot.id)
+                local ax = math.sin(phase) * 0.45
+                local az = math.cos(phase) * 0.45
+                local spd = 0.04 + (math.abs(math.sin(a.z * 0.17)) * 0.09)
+                match.env_anims[#match.env_anims + 1] = { id = slot.id, ax = ax, ay = 0.85, az = az, spd = spd, phase = phase }
                 obstacles[#obstacles + 1] = { x = a.x, y = a.y, z = a.z, r = a.r }
             end
         end
@@ -393,6 +414,16 @@ function api.build_environment(opts)
                 go.set_position(vmath.vector3(pr.x, pr.y, pr.z), slot.id)
                 go.set_rotation(vmath.quat_rotation_y(rot), slot.id)
                 go.set_scale(vmath.vector3(sc, sc, sc), slot.id)
+                if pr.model == "rig" or pr.model == "comet" then
+                    match.env_anims[#match.env_anims + 1] = { id = slot.id, ax = 0, ay = 1, az = 0, spd = (pr.model == "comet") and 0.14 or 0.06, phase = rot }
+                elseif pr.model == "gate" then
+                    local c = pr.collider
+                    match.slipstream_gates[#match.slipstream_gates + 1] = {
+                        x = pr.x, y = pr.y, z = pr.z,
+                        ax = (c and c.ax) or 0, ay = (c and c.ay) or 0, az = (c and c.az) or 1,
+                        r = ((c and c.major_r) or 4.6) * sc * 0.86,
+                    }
+                end
                 local c = pr.collider
                 if c then
                     if c.kind == "torus" then
@@ -435,7 +466,8 @@ function api.build_environment(opts)
                 go.set_position(pos, slot.id)
                 pool_manager.configure_pickup_visual(slot, pk.kind, true)
                 match.pickups[#match.pickups + 1] = {
-                    kind = pk.kind, pos = pos, radius = pk.radius, respawn = pk.respawn or 18.0,
+                    kind = pk.kind, pos = pos, home_pos = vmath.vector3(pk.x, pk.y, pk.z),
+                    radius = pk.radius, respawn = pk.respawn or 18.0,
                     active = true, respawn_timer = 0, slot = slot,
                 }
             end
@@ -480,7 +512,16 @@ local function on_hit(target, attacker, dealt, is_kill)
     end
     if target.is_player and attacker and attacker.pos then
         match.hurt_timer = 0.6
-        match.hurt_from = attacker
+        match.hurt_from = attacker.pos and vmath.vector3(attacker.pos.x, attacker.pos.y, attacker.pos.z) or nil
+    end
+end
+
+local function on_shield_break(target, attacker)
+    if match.finished then return end
+    if attacker and attacker.is_player and target.team ~= attacker.team then
+        match.hit_marker_timer = 0.24
+        match.hit_marker_kill = false
+        match.shield_break_timer = 0.45
     end
 end
 
@@ -552,7 +593,8 @@ local function apply_theme(theme_id)
     go.set("/star_dome#sun", "tint", vmath.vector4(sun[1], sun[2], sun[3], 1.0))
     -- Rotate the whole sky panorama per sector so the nebula bands and planet
     -- limb are framed in the forward view instead of hiding off to the sides.
-    go.set_rotation(vmath.quat_rotation_y(th.sky_rot or 0), "/star_dome")
+    match.base_sky_rot = th.sky_rot or 0
+    go.set_rotation(vmath.quat_rotation_y(match.base_sky_rot), "/star_dome")
     pool_manager.set_dust_color(th.dust[1], th.dust[2], th.dust[3])
 end
 
@@ -590,11 +632,14 @@ function M.start(cfg)
     match.hint = nil
     match.hit_marker_timer = 0
     match.hit_marker_kill = false
+    match.shield_break_timer = 0
     match.kill_banner_timer = 0
     match.hurt_timer = 0
     match.hurt_from = nil
     match.charge_glow = 0
     match.missile_warning = false
+    match.missile_dir = nil
+    match.ion_flash_timer = 2.0
     match.name_seed = math.random(0, 23)
     match.stats = {
         kills = 0, deaths = 0, damage = 0, missile_kills = 0, drones = 0, rings = 0,
@@ -606,11 +651,16 @@ function M.start(cfg)
     local diff = cfg.difficulty or 3
     skills[2] = bots_db.skill(diff)
     skills[1] = bots_db.skill(math.max(2, diff - 1))
-    match.shield_regen_mult = (cfg.modifiers and cfg.modifiers.shield_regen) or 1.0
+    local mods = cfg.modifiers or {}
+    match.shield_regen_mult = mods.shield_regen or 1.0
+    match.mod_speed_mult = mods.speed or 1.0
+    match.mod_energy_mult = mods.energy_regen or 1.0
+    match.mod_cd_mult = mods.cooldown or 1.0
+    match.mod_dmg_mult = mods.dmg_mult or 1.0
 
     combat_manager.reset({
         on_hit = on_hit, on_kill = on_kill, on_structure_killed = on_structure_killed,
-        on_module = on_module, on_missile_kill = on_missile_kill,
+        on_shield_break = on_shield_break, on_module = on_module, on_missile_kill = on_missile_kill,
     })
     mode_impl = MODES[cfg.mode] or MODES.tdm
     apply_theme(cfg.theme)
@@ -720,7 +770,7 @@ local function update_ship_timers(s, dt)
     if s.fire_cd > 0 then s.fire_cd = math.max(0, s.fire_cd - dt) end
     if s.dash_cd > 0 then s.dash_cd = math.max(0, s.dash_cd - dt) end
     if s.dash_timer > 0 then s.dash_timer = math.max(0, s.dash_timer - dt) end
-    local target_dv = (s.dash_timer > 0) and 1.0 or (s.boosting and 0.55 or 0.0)
+    local target_dv = (s.dash_timer > 0) and 1.0 or ((s.slipstream_timer or 0) > 0 and 0.80 or (s.boosting and 0.55 or 0.0))
     s.dash_visual = math3d.lerp(s.dash_visual or 0, target_dv, math.min(1.0, dt * (target_dv > (s.dash_visual or 0) and 14.0 or 6.0)))
     pool_manager.set_ship_trail_dash(s.pool_slot, s.dash_visual)
     if s.mod1_cd > 0 then s.mod1_cd = math.max(0, s.mod1_cd - dt) end
@@ -728,6 +778,13 @@ local function update_ship_timers(s, dt)
     if s.invuln_timer > 0 then s.invuln_timer = math.max(0, s.invuln_timer - dt) end
     if s.warp_flash > 0 then s.warp_flash = math.max(0, s.warp_flash - dt) end
     if s.overdrive_timer > 0 then s.overdrive_timer = math.max(0, s.overdrive_timer - dt) end
+    if (s.overcharge_timer or 0) > 0 then s.overcharge_timer = math.max(0, s.overcharge_timer - dt) end
+    if (s.slipstream_timer or 0) > 0 then s.slipstream_timer = math.max(0, s.slipstream_timer - dt) end
+    if (s.manual_lock_timer or 0) > 0 then s.manual_lock_timer = math.max(0, s.manual_lock_timer - dt) end
+    if (s.lock_anim or 0) > 0 then s.lock_anim = math.max(0, s.lock_anim - dt * 6.5) end
+    if (s.shot_kick or 0) > 0 then s.shot_kick = math.max(0, s.shot_kick - dt * 8.0) end
+    if (s.gate_cd or 0) > 0 then s.gate_cd = math.max(0, s.gate_cd - dt) end
+    s.energy_regen_mult = (match.mod_energy_mult or 1.0) * (s.zone_energy_mult or 1.0)
     if s.bump_cd > 0 then s.bump_cd = s.bump_cd - dt end
     if s.dome_timer > 0 then
         s.dome_timer = math.max(0, s.dome_timer - dt)
@@ -789,51 +846,75 @@ local function respawn(s)
     end
 end
 
+local env_axis = vmath.vector3(0, 1, 0)
+local MAGNET_SQ = 24.0 * 24.0
+
+local function can_collect_pickup(pk, ship)
+    if pk.kind == "repair" then return ship.hull < ship.max_hull * 0.99 end
+    if pk.kind == "overcharge" then return true end
+    return ship.shield < ship.max_shield * 0.99 or ship.dash_cd > 0 or ship.mod1_cd > 0 or ship.mod2_cd > 0 or ship.energy < ship.max_energy
+end
+
 local function update_pickups(dt)
     for i = 1, #match.pickups do
         local pk = match.pickups[i]
         if pk.active then
             local pulse = 0.5 + 0.5 * math.sin(match.time_elapsed * 3.2 + pk.pos.x * 0.1)
             pool_manager.update_pickup_visual(pk.slot, pulse)
+            -- Gentle magnet pull toward eligible player ship so high-speed flybys feel great
+            local p = match.player
+            if p and p.alive and can_collect_pickup(pk, p) then
+                local d_sq = math3d.vec_dist_sq(p.pos, pk.pos)
+                if d_sq <= MAGNET_SQ and d_sq > 0.1 then
+                    local t = math.min(1.0, dt * 7.5)
+                    pk.pos.x = math3d.lerp(pk.pos.x, p.pos.x, t)
+                    pk.pos.y = math3d.lerp(pk.pos.y, p.pos.y, t)
+                    pk.pos.z = math3d.lerp(pk.pos.z, p.pos.z, t)
+                    go.set_position(pk.pos, pk.slot.id)
+                end
+            end
             for s = 1, #match.ships do
                 local ship = match.ships[s]
                 if ship.alive and ship.ai ~= "drone" and ship.ai ~= "kamikaze" and not ship.is_vip then
                     local r = ship.radius + pk.radius
-                    if math3d.vec_dist_sq(ship.pos, pk.pos) <= r * r then
-                        local collected = false
-                        if pk.kind == "repair" and ship.hull < ship.max_hull * 0.99 then
+                    if math3d.vec_dist_sq(ship.pos, pk.pos) <= r * r and can_collect_pickup(pk, ship) then
+                        if pk.kind == "repair" then
                             ship.hull = math.min(ship.max_hull, ship.hull + ship.max_hull * 0.40)
-                            collected = true
-                        elseif pk.kind == "charge" and (ship.shield < ship.max_shield * 0.99 or ship.dash_cd > 0 or ship.mod1_cd > 0 or ship.mod2_cd > 0 or ship.energy < ship.max_energy) then
+                        elseif pk.kind == "overcharge" then
+                            ship.overcharge_timer = 10.0
+                            ship.energy = ship.max_energy
+                        else
                             ship.shield = ship.max_shield
                             ship.shield_regen_delay = 0
                             ship.dash_cd, ship.mod1_cd, ship.mod2_cd = 0, 0, 0
                             ship.energy = ship.max_energy
                             ship.missiles = ship.missiles_max
-                            collected = true
                         end
-                        if collected then
-                            pk.active = false
-                            pk.respawn_timer = pk.respawn
-                            pool_manager.configure_pickup_visual(pk.slot, pk.kind, false)
+                        pk.active = false
+                        pk.respawn_timer = pk.respawn
+                        pool_manager.configure_pickup_visual(pk.slot, pk.kind, false)
+                        if pk.kind == "repair" then
+                            pool_manager.spawn_vfx(pk.pos, 0.28, 0.95, 0.55, 8.5, 0.45)
+                        elseif pk.kind == "overcharge" then
+                            pool_manager.spawn_vfx(pk.pos, 1.0, 0.78, 0.16, 9.5, 0.5)
+                            pool_manager.spawn_shockwave(pk.pos, 1.0, 0.78, 0.16, 12.0, 0.5)
+                        else
+                            pool_manager.spawn_vfx(pk.pos, 0.15, 0.88, 1.0, 8.5, 0.45)
+                        end
+                        if ship.is_player then
                             if pk.kind == "repair" then
-                                pool_manager.spawn_vfx(pk.pos, 0.28, 0.95, 0.55, 8.5, 0.45)
+                                audio.play("heal", 0.75)
+                                api.banner("pickup_repair", "green", nil, 1.8)
+                            elseif pk.kind == "overcharge" then
+                                audio.play("recharge", 0.85, 1.15)
+                                api.banner("pickup_overcharge", "gold", nil, 2.0)
+                                match.charge_glow = 1.0
                             else
-                                pool_manager.spawn_vfx(pk.pos, 0.15, 0.88, 1.0, 8.5, 0.45)
+                                audio.play("recharge", 0.8)
+                                match.charge_glow = 1.0
                             end
-                            if ship.is_player then
-                                if pk.kind == "repair" then
-                                    audio.play("heal", 0.75)
-                                    api.banner("pickup_repair", "green", nil, 1.8)
-                                else
-                                    -- No giant centre-screen text: the HUD bars glow and
-                                    -- a soft recharge chime confirms the refill.
-                                    audio.play("recharge", 0.8)
-                                    match.charge_glow = 1.0
-                                end
-                            end
-                            break
                         end
+                        break
                     end
                 end
             end
@@ -841,8 +922,71 @@ local function update_pickups(dt)
             pk.respawn_timer = pk.respawn_timer - dt
             if pk.respawn_timer <= 0 then
                 pk.active = true
+                if pk.home_pos then
+                    pk.pos.x, pk.pos.y, pk.pos.z = pk.home_pos.x, pk.home_pos.y, pk.home_pos.z
+                end
                 go.set_position(pk.pos, pk.slot.id)
                 pool_manager.configure_pickup_visual(pk.slot, pk.kind, true)
+            end
+        end
+    end
+end
+
+local function update_environment(dt)
+    -- Gentle rotation of space stations, comets, rigs and asteroids
+    local anims = match.env_anims
+    if anims then
+        local t = match.time_elapsed
+        for i = 1, #anims do
+            local a = anims[i]
+            env_axis.x, env_axis.y, env_axis.z = a.ax, a.ay, a.az
+            go.set_rotation(vmath.quat_axis_angle(vmath.normalize(env_axis), a.phase + t * a.spd), a.id)
+        end
+    end
+    -- Subtle star dome panorama drift
+    go.set_rotation(vmath.quat_rotation_y((match.base_sky_rot or 0) + match.time_elapsed * 0.004), "/star_dome")
+
+    -- Interactive precursor jump gates: flying through the aperture grants a Slipstream Surge
+    local gates = match.slipstream_gates
+    if gates and #gates > 0 then
+        for i = 1, #gates do
+            local g = gates[i]
+            for s = 1, #match.ships do
+                local ship = match.ships[s]
+                if ship.alive and (ship.gate_cd or 0) <= 0 and not ship.is_vip then
+                    local dx, dy, dz = ship.pos.x - g.x, ship.pos.y - g.y, ship.pos.z - g.z
+                    local axial = dx * g.ax + dy * g.ay + dz * g.az
+                    if math.abs(axial) <= 7.5 then
+                        local rx, ry, rz = dx - axial * g.ax, dy - axial * g.ay, dz - axial * g.az
+                        if rx * rx + ry * ry + rz * rz <= g.r * g.r then
+                            ship.gate_cd = 4.0
+                            ship.slipstream_timer = 2.6
+                            ship.energy = math.min(ship.max_energy, ship.energy + 40)
+                            pool_manager.spawn_shockwave(ship.pos, 0.25, 0.92, 1.0, 14.0, 0.48)
+                            if ship.is_player then
+                                audio.play("ring", 0.72, 1.12)
+                                camera_rig.add_shake(0.24)
+                                api.banner("slipstream_boost", "aqua", nil, 1.5)
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
+
+    -- Ion Storm environmental discharge VFX around the player
+    if match.cfg.modifiers and match.cfg.modifiers.ion_storm then
+        match.ion_flash_timer = (match.ion_flash_timer or 2.0) - dt
+        if match.ion_flash_timer <= 0 then
+            match.ion_flash_timer = 1.8 + math.random() * 2.2
+            local p = match.player
+            if p and p.alive then
+                local a = math.random() * math.pi * 2
+                local dist = 55 + math.random() * 65
+                local pos = vmath.vector3(p.pos.x + math.cos(a) * dist, p.pos.y + math.random(-25, 25), p.pos.z + math.sin(a) * dist)
+                pool_manager.spawn_vfx(pos, 0.35, 0.72, 1.0, 14.0, 0.35)
+                pool_manager.spawn_hit_sparks(pos, nil, true, 4, { 0.45, 0.85, 1.0 })
             end
         end
     end
@@ -864,10 +1008,11 @@ local function update_structures(dt)
     end
 end
 
-local STICK_AIM_RATE = 2.3     -- rad/s of aim rotation at full stick deflection
-local AIM_LEASH = math.rad(70) -- the aim may lead the nose by at most this angle
+local STICK_AIM_RATE = 2.45    -- rad/s of aim rotation at full stick deflection
+local AIM_LEASH = math.rad(56) -- the aim may lead the nose by at most this angle
 local AIM_MAX_Y = 0.85         -- aim pitch limit (sin of ~58 degrees)
-local ASSIST_CONE = math.cos(math.rad(7))
+local ASSIST_CONE_MOUSE = math.cos(math.rad(7))
+local ASSIST_CONE_PAD = math.cos(math.rad(10))
 
 -- Mouse-aim: the aim direction lives in world space. Mouse deltas rotate it directly,
 -- stick / gamepad rotate it at a rate; the ship then turns towards it on its own.
@@ -876,9 +1021,11 @@ local function update_aim(p, inp, set, locked, dt)
     local sens = set.sensitivity or 1.0
     local inv = set.invert_y and -1 or 1
     local sx, sy = inp.steer_x, inp.steer_y
-    local yaw = -inp.aim_dx * sens - sx * (0.35 + 0.65 * math.abs(sx)) * STICK_AIM_RATE * sens * dt
-    local pitch = (inp.aim_dy * sens + sy * (0.35 + 0.65 * math.abs(sy)) * STICK_AIM_RATE * sens * dt) * inv
-    local active = math.abs(yaw) + math.abs(pitch) > 1e-5
+    local stick_mag = math.sqrt(sx * sx + sy * sy)
+    local yaw = -inp.aim_dx * sens - sx * (0.30 + 0.70 * math.abs(sx)) * STICK_AIM_RATE * sens * dt
+    local pitch = (inp.aim_dy * sens + sy * (0.30 + 0.70 * math.abs(sy)) * STICK_AIM_RATE * sens * dt) * inv
+    local mag = math.abs(yaw) + math.abs(pitch)
+    local active = mag > 1e-5
     if active then
         aim = math3d.rotate_about(aim, 0, 1, 0, yaw)
         local r = vmath.cross(aim, vmath.vector3(0, 1, 0))
@@ -898,12 +1045,16 @@ local function update_aim(p, inp, set, locked, dt)
     if p.near_boundary then
         aim = math3d.rotate_towards(aim, p.forward, math.min(1, dt * 4.0))
     end
-    -- Gentle aim assist while the player is not actively steering.
-    if locked and locked.alive and not active then
+    -- Gentle aim assist when tracking slowly with mouse or releasing stick.
+    local slow_mouse = (inp.device == "mouse") and ((mag / math.max(0.004, dt)) < 0.55)
+    local allow_assist = (stick_mag < 0.05) and (not active or slow_mouse)
+    if locked and locked.alive and allow_assist then
         local lead = math3d.compute_lead_point(p.pos, locked.pos, locked.vel or vmath.vector3(), p.proj_speed)
         local to = math3d.normalize_or_default(lead - p.pos, aim)
-        if vmath.dot(aim, to) > ASSIST_CONE then
-            aim = math3d.rotate_towards(aim, to, math.min(1, dt * 1.6))
+        local cone = (inp.device == "mouse") and ASSIST_CONE_MOUSE or ASSIST_CONE_PAD
+        local rate = (inp.device == "mouse") and 1.35 or 2.0
+        if vmath.dot(aim, to) > cone then
+            aim = math3d.rotate_towards(aim, to, math.min(1, dt * rate))
         end
     end
     p.aim_dir = aim
@@ -923,8 +1074,14 @@ local function control_player(p, dt)
         end
         camera_rig.update_battle(p, aim, dt)
 
-        local lock_r = (inp.device == "touch") and 215 or 175
-        local locked = combat_manager.acquire_player_lock(p, match.ships, match.structures, lock_r)
+        local locked
+        if inp.cycle_target then
+            locked = combat_manager.cycle_player_lock(p, match.ships, match.structures)
+        end
+        if not locked then
+            local lock_r = (inp.device == "touch") and 220 or 180
+            locked = combat_manager.acquire_player_lock(p, match.ships, match.structures, lock_r)
+        end
         local want_fire = inp.fire or (set.autofire and locked ~= nil)
         if want_fire then
             local dist = p.weapon_range * 0.85
@@ -932,9 +1089,9 @@ local function control_player(p, dt)
             combat_manager.fire_primary(p, locked, camera_rig.get_aim_point(dist))
         end
         if inp.dash then
-            local sign = (inp.strafe ~= 0) and -inp.strafe or ((inp.steer_x >= 0) and -1 or 1)
+            local sign = (inp.dash_dir ~= 0) and inp.dash_dir or ((inp.strafe ~= 0) and -inp.strafe or ((inp.steer_x >= 0) and -1 or 1))
             if combat_manager.activate_dash(p, sign) then
-                camera_rig.add_shake(0.36)
+                camera_rig.add_shake(0.38)
             else
                 audio.play("error", 0.3)
             end
@@ -949,9 +1106,12 @@ local function control_player(p, dt)
         end
         if inp.mod1 and not combat_manager.activate_module(p, 1, match.ships, match.structures) then audio.play("error", 0.3) end
         if inp.mod2 and not combat_manager.activate_module(p, 2, match.ships, match.structures) then audio.play("error", 0.3) end
-        match.missile_warning = combat_manager.has_incoming_missile(p) or (match.salvo_on_player or false)
+        local inc, _, mdir = combat_manager.has_incoming_missile(p)
+        match.missile_warning = inc or (match.salvo_on_player or false)
+        match.missile_dir = mdir
     else
         match.missile_warning = false
+        match.missile_dir = nil
         local focus = p.killer and p.killer.alive and p.killer.pos or nil
         camera_rig.update_death(p.death_pos or p.pos, focus, dt)
     end
@@ -989,6 +1149,7 @@ function M.update(dt)
 
     -- HUD timers
     if match.hit_marker_timer > 0 then match.hit_marker_timer = math.max(0, match.hit_marker_timer - dt) end
+    if (match.shield_break_timer or 0) > 0 then match.shield_break_timer = math.max(0, match.shield_break_timer - dt) end
     if match.kill_banner_timer > 0 then match.kill_banner_timer = math.max(0, match.kill_banner_timer - dt) end
     if match.hurt_timer > 0 then match.hurt_timer = math.max(0, match.hurt_timer - dt) end
     if (match.charge_glow or 0) > 0 then match.charge_glow = math.max(0, match.charge_glow - dt * 1.8) end
@@ -1067,6 +1228,7 @@ function M.update(dt)
 
     combat_manager.update(match.ships, match.structures, dt)
     update_pickups(dt)
+    update_environment(dt)
     update_structures(dt)
     pool_manager.update_vfx(dt)
     pool_manager.update_debris(dt)
@@ -1118,7 +1280,7 @@ function M.campaign_config(mission_id)
     }
 end
 
-function M.skirmish_config(preset_id)
+function M.skirmish_config(preset_id, mutator_id)
     local s = progress.get()
     local preset = campaign_db.SKIRMISH[1]
     for _, p in ipairs(campaign_db.SKIRMISH) do if p.id == preset_id then preset = p end end
@@ -1126,18 +1288,28 @@ function M.skirmish_config(preset_id)
     local layouts = preset.layout_cycle
     local layout = layouts[((s.skirmish_round - 1) % #layouts) + 1]
     local layout_def = arenas_db.get_layout(layout)
-    local themes = { "kepler", "ion", "crimson", "void", "cryo", "ember", "miasma", "abyss", "magma", "glacier", "rust", "ringworld" }
+    local themes = { "kepler", "ion", "crimson", "void", "cryo", "ember", "miasma", "abyss", "magma", "glacier", "rust", "ringworld", "citadel", "maelstrom" }
     local diff = math.max(1, math.min(9, 1 + math.floor(s.level / 2)))
     local tier = math.max(1, math.min(5, progress.get_player_tier(s.selected)))
     local params = {}
     for k, v in pairs(preset.params) do params[k] = v end
     if preset.mode == "boss" then params.mk = math.min(3, 1 + math.floor(s.level / 8)) end
+    local modifiers = {}
+    if mutator_id and mutator_id ~= "normal" then
+        for _, mut in ipairs(campaign_db.MUTATORS or {}) do
+            if mut.id == mutator_id then
+                for k, v in pairs(mut.modifiers) do modifiers[k] = v end
+                modifiers.mutator_id = mutator_id
+                break
+            end
+        end
+    end
     return {
         kind = "skirmish", preset_id = preset.id, mode = preset.mode, layout = layout,
         theme = layout_def.theme or themes[(s.skirmish_round % #themes) + 1],
         difficulty = diff, bot_tier = tier,
         allies = preset.allies, enemies = preset.enemies, params = params,
-        time_limit = preset.time_limit, modifiers = {},
+        time_limit = preset.time_limit, modifiers = modifiers,
     }
 end
 

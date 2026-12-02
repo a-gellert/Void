@@ -26,6 +26,9 @@ local shake_vec = vmath.vector3(0, 0, 0)
 local aim_h_vec = vmath.vector3(0, 0, 0)
 local desired_pos = vmath.vector3(0, 0, 0)
 local desired_look = vmath.vector3(0, 0, 0)
+local cam_up = vmath.vector3(0, 1, 0)
+local cam_right = vmath.vector3(1, 0, 0)
+local cam_roll = 0.0
 local msg_cam = { view = nil, projection = nil }
 
 function M.get_pos()
@@ -40,10 +43,10 @@ function M.add_shake(amount)
     shake_trauma = math.min(1.0, shake_trauma + amount)
 end
 
-local function push_matrices(eye, look, fov)
+local function push_matrices(eye, look, fov, up_vec)
     local win_w, win_h = window.get_size()
     local aspect = math.max(0.2, win_w / math.max(1, win_h))
-    view_mtx = vmath.matrix4_look_at(eye, look, UP)
+    view_mtx = vmath.matrix4_look_at(eye, look, up_vec or UP)
     proj_mtx = vmath.matrix4_perspective(math.rad(fov), aspect, 0.5, 1800)
     vp_mtx = proj_mtx * view_mtx
     msg_cam.view = view_mtx
@@ -59,6 +62,7 @@ function M.reset(pos, forward)
     cam_forward = math3d.normalize_or_default(cam_look - cam_pos, f)
     current_fov = 65.0
     shake_trauma = 0.0
+    cam_roll = 0.0
 end
 
 local function apply_shake(base, dt)
@@ -74,41 +78,63 @@ local function apply_shake(base, dt)
     return shake_vec
 end
 
--- Mouse-aim chase cam: sits behind the ship along the AIM direction (not the nose),
--- so the screen centre is always where the player wants to fly and the ship
--- visibly swings towards it.
+-- Mouse-aim chase cam: sits behind the ship along a tight blend of nose & aim,
+-- with subtle roll and lateral lag so turns, strafes and dashes feel kinetic.
 function M.update_battle(ship, aim_dir, dt)
     if not ship then return end
     local aim = aim_dir or ship.forward
     local spd_ratio = (ship.cur_speed or ship.speed) / math.max(1, ship.speed)
-    local target_fov = 64.0 + math3d.clamp((spd_ratio - 1.0) * 14.0, -4.0, 16.0)
-    if (ship.warp_flash or 0) > 0 then target_fov = 82.0 end
-    current_fov = math3d.lerp(current_fov, target_fov, math.min(1.0, dt * 6.0))
+    local target_fov = 64.0 + math3d.clamp((spd_ratio - 1.0) * 14.0, -4.0, 15.0)
+    if (ship.dash_timer or 0) > 0 then target_fov = target_fov + 5.5 end
+    if (ship.slipstream_timer or 0) > 0 then target_fov = target_fov + 7.5 end
+    if (ship.warp_flash or 0) > 0 then target_fov = 83.0 end
+    current_fov = math3d.lerp(current_fov, target_fov, math.min(1.0, dt * 7.5))
 
-    aim_h_vec.x = aim.x
-    aim_h_vec.y = aim.y * 0.6
-    aim_h_vec.z = aim.z
-    local aim_h = math3d.normalize_or_default(aim_h_vec, ship.forward)
-    local back = 17.0 + math3d.clamp((spd_ratio - 1.0) * 3.0, -1.5, 3.5)
-    desired_pos.x = ship.pos.x - aim_h.x * back + UP.x * 4.6
-    desired_pos.y = ship.pos.y - aim_h.y * back + UP.y * 4.6
-    desired_pos.z = ship.pos.z - aim_h.z * back + UP.z * 4.6
+    local fwd = ship.forward
+    aim_h_vec.x = fwd.x * 0.25 + aim.x * 0.75
+    aim_h_vec.y = (fwd.y * 0.25 + aim.y * 0.75) * 0.62
+    aim_h_vec.z = fwd.z * 0.25 + aim.z * 0.75
+    local aim_h = math3d.normalize_or_default(aim_h_vec, fwd)
+    local back = 16.8 + math3d.clamp((spd_ratio - 1.0) * 3.0, -1.5, 3.8)
+    local strafe_lag = -(ship.strafe_vel or 0) * 0.065
+    local rx, rz = -aim_h.z, aim_h.x
+    local rl = math.sqrt(rx * rx + rz * rz)
+    if rl > 1e-4 then rx, rz = rx / rl, rz / rl else rx, rz = 1, 0 end
+
+    desired_pos.x = ship.pos.x - aim_h.x * back + rx * strafe_lag + UP.x * 4.4
+    desired_pos.y = ship.pos.y - aim_h.y * back + UP.y * 4.4
+    desired_pos.z = ship.pos.z - aim_h.z * back + rz * strafe_lag + UP.z * 4.4
 
     desired_look.x = ship.pos.x + aim.x * 60.0 + UP.x * 2.0
     desired_look.y = ship.pos.y + aim.y * 60.0 + UP.y * 2.0
     desired_look.z = ship.pos.z + aim.z * 60.0 + UP.z * 2.0
 
-    local follow_t = math.min(1.0, dt * 12.0)
+    local follow_t = math.min(1.0, dt * 13.0)
     cam_pos.x = math3d.lerp(cam_pos.x, desired_pos.x, follow_t)
     cam_pos.y = math3d.lerp(cam_pos.y, desired_pos.y, follow_t)
     cam_pos.z = math3d.lerp(cam_pos.z, desired_pos.z, follow_t)
-    local look_t = math.min(1.0, dt * 22.0)
+    local look_t = math.min(1.0, dt * 24.0)
     cam_look.x = math3d.lerp(cam_look.x, desired_look.x, look_t)
     cam_look.y = math3d.lerp(cam_look.y, desired_look.y, look_t)
     cam_look.z = math3d.lerp(cam_look.z, desired_look.z, look_t)
-    cam_forward = math3d.normalize_or_default(cam_look - cam_pos, ship.forward)
+    cam_forward = math3d.normalize_or_default(cam_look - cam_pos, fwd)
 
-    push_matrices(apply_shake(cam_pos, dt), cam_look, current_fov)
+    -- Subtle camera horizon roll (13% of ship roll) for visceral banking feel.
+    local target_cam_roll = math3d.clamp((ship.roll or 0) * 0.13, -0.14, 0.14)
+    cam_roll = math3d.lerp(cam_roll, target_cam_roll, math.min(1.0, dt * 8.0))
+    local crx, crz = -cam_forward.z, cam_forward.x
+    local crl = math.sqrt(crx * crx + crz * crz)
+    if crl > 1e-4 then
+        cam_right.x, cam_right.y, cam_right.z = crx / crl, 0, crz / crl
+    else
+        cam_right.x, cam_right.y, cam_right.z = 1, 0, 0
+    end
+    local cs, sn = math.cos(cam_roll), math.sin(cam_roll)
+    cam_up.x = UP.x * cs + cam_right.x * sn
+    cam_up.y = UP.y * cs + cam_right.y * sn
+    cam_up.z = UP.z * cs + cam_right.z * sn
+
+    push_matrices(apply_shake(cam_pos, dt), cam_look, current_fov, cam_up)
 end
 
 -- Death cam: drift back from the wreck and look at the killer (or the wreck).

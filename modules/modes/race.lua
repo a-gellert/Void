@@ -55,8 +55,21 @@ function M.check_gate(match, api)
         match.gate_index = match.gate_index + 1
         api.track("rings", 1)
         p.energy = math.min(p.max_energy, p.energy + 35)
+        if (match.streak_timer or 0) > 0 then
+            match.gate_streak = (match.gate_streak or 1) + 1
+        else
+            match.gate_streak = 1
+        end
+        match.streak_timer = 5.5
+        if match.gate_streak >= 2 then
+            p.slipstream_timer = math.max(p.slipstream_timer or 0, 2.0)
+            if match.gate_streak == 3 or match.gate_streak == 6 or match.gate_streak == 10 then
+                api.banner("gate_streak", "aqua", match.gate_streak, 1.6)
+            end
+        end
         pool_manager.spawn_vfx(g.pos, 1.0, 0.85, 0.3, 12.0, 0.4)
-        audio.play("ring", 0.7)
+        pool_manager.spawn_shockwave(g.pos, 0.35, 0.92, 1.0, 14.0, 0.45)
+        audio.play("ring", 0.7, math.min(1.45, 0.95 + (match.gate_streak or 1) * 0.04))
         M.refresh_rings(match)
         return true
     end
@@ -89,7 +102,11 @@ function M.setup(match, api)
     api.hint("hint_race", 5.0)
 end
 
-function M.update(match, api)
+function M.update(match, api, dt)
+    if (match.streak_timer or 0) > 0 then
+        match.streak_timer = math.max(0, match.streak_timer - (dt or 0.016))
+        if match.streak_timer <= 0 then match.gate_streak = 0 end
+    end
     if M.check_gate(match, api) and match.gate_index > #match.gates then
         api.banner("race_done", "gold", nil, 2.0)
         api.finish(true)

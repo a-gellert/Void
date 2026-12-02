@@ -7,6 +7,10 @@ mouse_trigger {
   action: "missile"
 }
 mouse_trigger {
+  input: MOUSE_BUTTON_3
+  action: "cycle_target"
+}
+mouse_trigger {
   input: MOUSE_WHEEL_UP
   action: "wheel_up"
 }
@@ -83,6 +87,10 @@ key_trigger {
   action: "missile"
 }
 key_trigger {
+  input: KEY_C
+  action: "cycle_target"
+}
+key_trigger {
   input: KEY_TAB
   action: "scoreboard"
 }
@@ -121,6 +129,30 @@ gamepad_trigger {
 gamepad_trigger {
   input: GAMEPAD_LSTICK_DOWN
   action: "gp_down"
+}
+gamepad_trigger {
+  input: GAMEPAD_RSTICK_LEFT
+  action: "gp_rleft"
+}
+gamepad_trigger {
+  input: GAMEPAD_RSTICK_RIGHT
+  action: "gp_rright"
+}
+gamepad_trigger {
+  input: GAMEPAD_RSTICK_UP
+  action: "gp_rup"
+}
+gamepad_trigger {
+  input: GAMEPAD_RSTICK_DOWN
+  action: "gp_rdown"
+}
+gamepad_trigger {
+  input: GAMEPAD_LPAD_LEFT
+  action: "cycle_target"
+}
+gamepad_trigger {
+  input: GAMEPAD_LPAD_RIGHT
+  action: "cycle_target"
 }
 gamepad_trigger {
   input: GAMEPAD_RTRIGGER

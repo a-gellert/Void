@@ -14,6 +14,7 @@ local function build_wave(match, n)
     end
     local pilots = math.min(4, math.floor((n - 1) / 2))
     for _ = 1, pilots do q[#q + 1] = "pilot" end
+    if n >= 3 and n % 3 == 0 then q[#q + 1] = "raider" end
     return q
 end
 
@@ -54,6 +55,8 @@ function M.update(match, api, dt)
         if match.wave > match.wave_reached then
             match.wave_reached = match.wave
             if match.wave > 0 then
+                st.shield = math.min(st.max_shield, st.shield + st.max_shield * 0.25)
+                st.hull = math.min(st.max_hull, st.hull + st.max_hull * 0.08)
                 api.banner("wave_cleared", "green", match.wave, 2.0)
                 audio.play("fanfare", 0.72)
             end
@@ -80,6 +83,15 @@ function M.update(match, api, dt)
             local pos = vmath.vector3(sp[1] + math.random(-15, 15), sp[2] + math.random(-10, 10), sp[3] + math.random(-15, 15))
             if kind == "pilot" then
                 api.spawn_pilots(2, 1, { respawn = false, pos = pos })
+            elseif kind == "raider" then
+                local raider = api.spawn_ship({
+                    team = 2, ship_id = (match.wave >= 6) and "raptor" or "falcon",
+                    tier = math.min(5, (match.cfg.bot_tier or 1) + 1),
+                    skin = 2, trail = 2, name = "RAIDER", display_name = "RAID LEADER",
+                    ai = "pilot", respawn = false, is_ace = true,
+                    hp_mult = 1.85, dmg_mult = api.skill(2).dmg_mult * 1.15, pos = pos,
+                })
+                if raider then raider.archetype = "aggressor" end
             else
                 api.spawn_drone(kind, pos, 2)
             end

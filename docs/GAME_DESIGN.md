@@ -25,7 +25,8 @@ outskirts; behind them stands the Void Armada with its dreadnoughts. Four sector
 | Boost (energy) | Hold Shift or W | Hold BOOST | LT |
 | Brake (tighter turns) | Hold S | — | LB |
 | Strafe | A / D | — | — |
-| Evade roll | Space (breaks missile locks) | EVADE | A |
+| Evade roll | Space or double-tap A/D (breaks missile locks) | EVADE | A |
+| Switch target | C / Middle Mouse | — | D-pad Left/Right |
 | Modules | Q / E or 1 / 2 | M1 / M2 | X / B |
 | Scoreboard / pause | Tab / Esc, P | — / II | Back / Start |
 
@@ -113,11 +114,12 @@ Universal: guided missile (40 dmg, recharge 8 s per charge, needs lock), evade, 
 | Escort | freighter reaches the end | freighter destroyed / timer | waves every 22–26 s near the route |
 | Ace Hunt | all aces down | timer | aces never respawn, escorts do |
 | Dreadnought Raid | reactor destroyed | timer | dome until generators die; telegraphed salvos; Mk II/III add drones |
+| Convoy Intercept | all enemy freighters destroyed | freighter escapes / timer | armored Syndicate cargo ships along escort path |
+| Anomaly Hold | 100 points | enemy 100 / timer | shifting Rift Anomaly (+25% fire rate, +60% energy regen) |
 
-Pickups on every layout: **repair** (+40 % hull) and **charge** (shield, energy, cooldowns, missiles), 16–18 s respawn.
+Pickups across layouts: **repair** (+40 % hull), **charge** (shield, energy, cooldowns, missiles) and **overcharge** (+35 % damage & fire rate for 10 s), 16–22 s respawn.
 
-**Battle locations (12).** Every arena has its own obstacle field, sky theme, beacon triangle, escort route and race
-loop; mission themes can override the sector palette.
+**Battle locations (14).** Every arena has its own obstacle field, sky theme, beacon triangle, escort route and race loop; mission themes can override the sector palette. Precursor jump gates grant a slipstream surge when flown through.
 
 | Location | Theme | Landmarks / cover | Notes |
 |---|---|---|---|
