@@ -11,9 +11,9 @@ height = 1080
 high_dpi = 1
 
 [render]
-clear_color_red = 0.025
+clear_color_red = 0.055
 clear_color_green = 0.035
-clear_color_blue = 0.065
+clear_color_blue = 0.140
 clear_color_alpha = 1.0
 
 [graphics]

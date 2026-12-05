@@ -12,9 +12,25 @@ local poki = require("modules.poki")
 local platform = require("modules.platform")
 local web_overlay = require("modules.web_overlay")
 
+local HANGAR_BAY_TINT = vmath.vector4(0.45, 0.52, 0.68, 1.0)
+local HANGAR_HOLO_TINT = vmath.vector4(0.10, 0.82, 0.88, 0.34)
+local HANGAR_HOLO_GLOW = vmath.vector4(0.18, 0.18, 0.18, 1.0)
+local HANGAR_SKY_TILT = vmath.quat_rotation_x(0.28)
+
+local function set_hangar_room(visible)
+    msg.post("#hangar_bay", visible and "enable" or "disable")
+    msg.post("#hangar_holo", visible and "enable" or "disable")
+    if visible then
+        go.set("#hangar_bay", "tint", HANGAR_BAY_TINT)
+        go.set("#hangar_holo", "tint", HANGAR_HOLO_TINT)
+        go.set("#hangar_holo", "glow", HANGAR_HOLO_GLOW)
+    end
+end
+
 local function start_battle(self, cfg)
     self.screen = "battle"
     self.last_cfg = cfg
+    set_hangar_room(false)
     msg.post("/hangar#hangar", "set_visible", { visible = false })
     msg.post("/hud#hud_combat", "set_visible", { visible = true })
     match_controller.start(cfg)
@@ -32,8 +48,8 @@ local function start_skirmish(self, preset_id, mutator_id)
 end
 
 local HANGAR_DIST = {
-    wasp = 17.5, phantom = 18.0, falcon = 19.5, raptor = 20.0,
-    bastion = 24.0, aegis = 24.0, drone = 15.0, kamikaze = 16.0,
+    wasp = 15.5, phantom = 16.0, falcon = 17.0, raptor = 17.5,
+    bastion = 21.0, aegis = 21.0, drone = 13.5, kamikaze = 14.5,
 }
 
 local function refresh_hangar_ship(self, preview)
@@ -51,6 +67,9 @@ local function refresh_hangar_ship(self, preview)
     local skin = (preview and preview.skin_id) or s.equipped_skin
     local trail = (preview and preview.trail_id) or s.equipped_trail
     pool_manager.configure_ship_visual(slot, stats.mesh, stats.tier, skin, trail, true)
+    -- A static turntable frame: hide the long engine plume so it does not wash
+    -- out the holographic pad in the menu.
+    msg.post(slot.urls.trail, "disable")
     go.set_position(vmath.vector3(0, 0, 0), slot.id)
     go.set_rotation(vmath.quat(), slot.id)
     pool_manager.set_ship_trail_dash(slot, 0)
@@ -60,13 +79,19 @@ local function enter_hangar(self)
     self.screen = "hangar"
     match_controller.stop_match()
     input_state.reset()
-    local th = arenas_db.THEMES.ion
+    local th = arenas_db.THEMES.kepler
     msg.post("@render:", "clear_color", { color = vmath.vector4(th.clear[1], th.clear[2], th.clear[3], 1) })
     go.set("/star_dome#mesh", "tint", vmath.vector4(th.stars[1], th.stars[2], th.stars[3], th.stars[4]))
-    go.set("/star_dome#nebula", "tint", vmath.vector4(th.nebula[1], th.nebula[2], th.nebula[3], 0.20))
+    go.set("/star_dome#nebula", "tint", vmath.vector4(th.nebula[1], th.nebula[2], th.nebula[3], th.nebula_alpha or 0.55))
     go.set("/star_dome#planets", "tint", vmath.vector4(th.planet[1], th.planet[2], th.planet[3], 1.0))
+    go.set("/star_dome#planet_giant", "tint", vmath.vector4(th.planet[1], th.planet[2], th.planet[3], 1.0))
+    go.set("/star_dome#planet_rings", "tint", vmath.vector4(
+        math.min(1.0, th.planet[1] * 1.08),
+        math.min(1.0, th.planet[2] * 1.08),
+        math.min(1.0, th.planet[3] * 1.08), 0.9))
     go.set("/star_dome#sun", "tint", vmath.vector4(th.sun[1], th.sun[2], th.sun[3], 1.0))
     go.set_rotation(vmath.quat_rotation_y(th.sky_rot or 0), "/star_dome")
+    set_hangar_room(true)
     msg.post("/hud#hud_combat", "set_visible", { visible = false })
     msg.post("/hangar#hangar", "set_visible", { visible = true })
     refresh_hangar_ship(self)
@@ -105,8 +130,22 @@ function init(self)
     audio.set_muted(p.settings.muted)
     audio.start_ambient()
     pool_manager.init()
+    set_hangar_room(false)
+    -- Dev previews: index.html?hangar=1 opens the menu, ?battle=1 starts the
+    -- next mission directly for art reviews.
+    local force_hangar, force_battle = false, false
+    if html5 and html5.run then
+        local ok, res = pcall(html5.run, "(location.search.indexOf('hangar=1')>=0)?'1':'0'")
+        force_hangar = ok and res == "1"
+        local ok2, res2 = pcall(html5.run, "(location.search.indexOf('battle=1')>=0)?'1':'0'")
+        force_battle = ok2 and res2 == "1"
+    end
     -- Poki "first 15 seconds": brand-new pilots drop straight into the flight tutorial.
-    if progress.get_stars("s1m1") == 0 and p.match_count == 0 then
+    if force_battle then
+        start_mission(self, progress.next_mission().id)
+    elseif force_hangar then
+        enter_hangar(self)
+    elseif progress.get_stars("s1m1") == 0 and p.match_count == 0 then
         start_mission(self, "s1m1")
     else
         enter_hangar(self)
@@ -118,6 +157,12 @@ function update(self, dt)
     audio.update(safe_dt)
     if self.screen == "hangar" then
         camera_rig.update_hangar(vmath.vector3(0, 0, 0), safe_dt)
+        -- Keep the giant ringed planet framed in the hangar window like a
+        -- painted backdrop while the preview turntable drifts.
+        go.set_rotation(HANGAR_SKY_TILT * vmath.quat_rotation_y(camera_rig.get_hangar_angle() - 0.20), "/star_dome")
+        go.set("#hangar_bay", "tint", HANGAR_BAY_TINT)
+        go.set("#hangar_holo", "tint", HANGAR_HOLO_TINT)
+        go.set("#hangar_holo", "glow", HANGAR_HOLO_GLOW)
     elseif self.screen == "battle" then
         match_controller.update(safe_dt)
         input_state.clear_edges()

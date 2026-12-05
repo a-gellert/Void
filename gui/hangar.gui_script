@@ -215,7 +215,7 @@ local function refresh_campaign(self)
     local bt = progress.get().campaign.best_time[m.id]
     gui.set_text(d.best, bt and fmt("best_time", math.floor(bt / 60), math.floor(bt % 60)) or "")
     gui.set_text(d.lbl_play, unlocked and i18n.t("launch") or i18n.t("locked_mission"))
-    gui.set_color(d.btn_play, unlocked and ui.C_GREEN or ui.C_CARD)
+    gui.set_color(d.btn_play, unlocked and ui.C_GOLD or ui.C_CARD)
     gui.set_text(self.camp.lbl_back, i18n.t("back"))
 end
 
@@ -228,7 +228,7 @@ local function refresh_skirmish(self)
         gui.set_color(card.title, MODE_COLOR[p.mode] or ui.C_WHITE)
         gui.set_text(card.desc, i18n.t("sk_" .. p.mode .. "_desc"))
         gui.set_text(card.lbl, unlocked and i18n.t("play") or fmt("unlock_level", p.unlock_level))
-        gui.set_color(card.btn, unlocked and ui.C_GREEN or ui.C_CARD)
+        gui.set_color(card.btn, unlocked and ui.C_GOLD or ui.C_CARD)
         gui.set_enabled(card.lock, not unlocked)
     end
     local muts = campaign_db.MUTATORS or {}
@@ -301,7 +301,7 @@ local function refresh_hangar(self)
     local st, price, lvl = progress.ship_status(view)
     if st == "owned" then
         gui.set_text(self.hg.lbl_action, (s.selected == view) and i18n.t("equipped") or i18n.t("select"))
-        gui.set_color(self.hg.btn_action, (s.selected == view) and ui.C_CARD or ui.C_GREEN)
+        gui.set_color(self.hg.btn_action, (s.selected == view) and ui.C_CARD or ui.C_GOLD)
     elseif st == "level" then
         gui.set_text(self.hg.lbl_action, fmt("unlock_level", lvl))
         gui.set_color(self.hg.btn_action, ui.C_CARD)
@@ -340,10 +340,10 @@ local function refresh_hangar(self)
             gui.set_color(row.btn, ui.C_CARD)
         elseif pc > 0 then
             gui.set_text(row.lbl, string.format("%d %s\n+%d %s", cc, i18n.t("cr"), pc, i18n.t("parts")))
-            gui.set_color(row.btn, can and ui.C_GREEN or ui.C_ELEV)
+            gui.set_color(row.btn, can and ui.C_GOLD or ui.C_ELEV)
         else
             gui.set_text(row.lbl, string.format("%d %s", cc, i18n.t("cr")))
-            gui.set_color(row.btn, can and ui.C_GREEN or ui.C_ELEV)
+            gui.set_color(row.btn, can and ui.C_GOLD or ui.C_ELEV)
         end
     end
 
@@ -393,7 +393,7 @@ local function refresh_hangar(self)
     if pk then
         local can_sel, cost = progress.can_craft_cosmetic(pk.kind, pk.id)
         gui.set_text(self.hg.lbl_craft_sel, fmt("craft_selected_cost", cost))
-        gui.set_color(self.hg.btn_craft_sel, can_sel and ui.C_GREEN or ui.C_ELEV)
+        gui.set_color(self.hg.btn_craft_sel, can_sel and ui.C_GOLD or ui.C_ELEV)
     else
         gui.set_text(self.hg.lbl_craft_sel, has_locked and i18n.t("select_locked") or i18n.t("all_unlocked"))
         gui.set_color(self.hg.btn_craft_sel, ui.C_CARD)
@@ -457,7 +457,7 @@ end
 -- ======================================================================= BUILD
 local function build_topbar(self)
     local top = ui.box(self.root, 960, 1032, 1880, 80, ui.C_BG, "panel_rounded")
-    self.txt_title = ui.text(top, -900, 0, "", 0.66, ui.C_AQUA, gui.PIVOT_W)
+    self.txt_title = ui.text(top, -900, 0, "", 0.66, ui.C_GOLD, gui.PIVOT_W)
     local lvl_bg = ui.box(top, -330, 0, 120, 52, ui.C_GOLD, "panel_rounded")
     self.txt_level = ui.text(lvl_bg, 0, 0, "", 0.46, ui.C_BG2)
     local _, xf = ui.bar(top, -100, 6, 300, 14, ui.C_GOLD)
@@ -490,9 +490,9 @@ local function build_hub(self)
     _, h.lbl_campaign, h.sub_campaign = big_button(self, h.root, 330, 780, 540, 118, ui.C_CARD, function() go_screen(self, "campaign") end)
     _, h.lbl_skirmish, h.sub_skirmish = big_button(self, h.root, 330, 640, 540, 118, ui.C_CARD, function() go_screen(self, "skirmish") end)
     _, h.lbl_hangar, h.sub_hangar = big_button(self, h.root, 330, 500, 540, 118, ui.C_CARD, function() go_screen(self, "hangar") end)
-    _, _, h.lbl_play = ui.button(self.druid, h.root, 960, 110, 760, 110, "", ui.C_GREEN, "panel_rounded", function()
+    _, _, h.lbl_play = ui.button(self.druid, h.root, 1600, 110, 520, 110, "", ui.C_GOLD, "panel_rounded", function()
         msg.post("/controller#main", "start_mission", { id = progress.next_mission().id })
-    end, 0.6)
+    end, 0.55)
     h.stats = ui.text(h.root, 70, 300, "", 0.34, ui.C_DIM, gui.PIVOT_W)
 
     local cp = ui.box(h.root, 1590, 640, 580, 560, ui.C_BG, "panel_rounded")
@@ -579,7 +579,7 @@ local function build_campaign(self)
     end
     d.reward = ui.text(dp, -410, -150, "", 0.38, ui.C_GOLD, gui.PIVOT_W)
     d.best = ui.text(dp, -410, -195, "", 0.34, ui.C_DIM, gui.PIVOT_W)
-    _, d.btn_play, d.lbl_play = ui.button(self.druid, dp, 0, -320, 480, 100, "", ui.C_GREEN, "panel_rounded", function()
+    _, d.btn_play, d.lbl_play = ui.button(self.druid, dp, 0, -320, 480, 100, "", ui.C_GOLD, "panel_rounded", function()
         if progress.mission_unlocked(self.sel_mission) then
             msg.post("/controller#main", "start_mission", { id = self.sel_mission })
         else
@@ -615,7 +615,7 @@ local function build_skirmish(self)
         card.desc = ui.para(bg, -230, 76, "", 0.32, ui.C_DIM, 460)
         card.lock = ui.box(bg, 190, 114, 42, 42, ui.C_DIM, "padlock")
         local preset = campaign_db.SKIRMISH[i]
-        _, card.btn, card.lbl = ui.button(self.druid, bg, 0, -102, 440, 68, "", ui.C_GREEN, "panel_rounded", function()
+        _, card.btn, card.lbl = ui.button(self.druid, bg, 0, -102, 440, 68, "", ui.C_GOLD, "panel_rounded", function()
             if progress.get().level >= preset.unlock_level then
                 local muts = campaign_db.MUTATORS or {}
                 local mut = muts[self.skirm_mutator_idx or 1]
@@ -662,7 +662,7 @@ local function build_hangar(self)
             val = ui.text(sp, cx, -12, "", 0.56, ui.C_WHITE),
         }
     end
-    _, g.btn_action, g.lbl_action = ui.button(self.druid, g.root, 840, 140, 440, 90, "", ui.C_GREEN, "panel_rounded", function()
+    _, g.btn_action, g.lbl_action = ui.button(self.druid, g.root, 840, 140, 440, 90, "", ui.C_GOLD, "panel_rounded", function()
         local sid = self.view_ship
         local st, price = progress.ship_status(sid)
         if st == "owned" then
@@ -759,8 +759,8 @@ local function build_hangar(self)
     g.skins = {}
     for i = 1, 24 do
         local col, row = (i - 1) % 8, math.floor((i - 1) / 8)
-        local border = ui.box(g.pane_style, -266 + col * 76, 245 - row * 66, 66, 58, ui.C_BG, "panel_rounded")
-        local fill = ui.box(border, 0, 0, 54, 46, ui.C_WHITE, "panel_rounded")
+        local border = ui.box(g.pane_style, -266 + col * 76, 245 - row * 66, 58, 58, ui.C_BG, "btn_circle")
+        local fill = ui.box(border, 0, 0, 46, 46, ui.C_WHITE, "btn_circle")
         local id = i
         self.druid:new_button(border, function()
             local s = progress.get()
@@ -780,8 +780,8 @@ local function build_hangar(self)
     g.trails = {}
     for i = 1, 12 do
         local col, row = (i - 1) % 6, math.floor((i - 1) / 6)
-        local border = ui.box(g.pane_style, -250 + col * 100, -15 - row * 66, 88, 58, ui.C_BG, "panel_rounded")
-        local fill = ui.box(border, 0, 0, 76, 46, ui.C_WHITE, "panel_rounded")
+        local border = ui.box(g.pane_style, -250 + col * 86, -15 - row * 66, 58, 58, ui.C_BG, "btn_circle")
+        local fill = ui.box(border, 0, 0, 46, 46, ui.C_WHITE, "btn_circle")
         local id = i
         self.druid:new_button(border, function()
             local s = progress.get()

@@ -28,8 +28,8 @@ void main()
     float ndv = max(dot(n, view_dir), 0.0);
 
     // Sunlit surface, dim night side, Mars-like ambient bounce.
-    vec3 ambient = mix(vec3(0.035, 0.045, 0.070), vec3(0.10, 0.12, 0.17), clamp(n.y * 0.5 + 0.5, 0.0, 1.0));
-    vec3 key_sun = vec3(1.18, 1.08, 0.94) * ndl * 0.78;
+    vec3 ambient = mix(vec3(0.055, 0.065, 0.110), vec3(0.16, 0.17, 0.26), clamp(n.y * 0.5 + 0.5, 0.0, 1.0));
+    vec3 key_sun = vec3(1.22, 1.12, 0.98) * ndl * 1.02;
     vec3 surface = base.rgb * (ambient + key_sun);
 
     // Atmospheric halo hugging the lit limb. tint.rgb is the theme atmosphere colour.
@@ -41,7 +41,7 @@ void main()
     halo += tint.rgb * rim * (1.0 - lit_side) * 0.12;
 
     vec3 colour = surface + halo;
-    colour = colour / (colour + vec3(0.82)) * 1.20;
+    colour = colour / (colour + vec3(0.60)) * 1.26;
 
     out_fragColor = vec4(colour, base.a * tint.w);
 }

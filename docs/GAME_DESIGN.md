@@ -15,6 +15,12 @@ next mission. Contracts give a side goal across all modes.
 **Setting:** you are a rookie pilot of the Frontier Guard. The Rust Syndicate pirates raid the Kepler
 outskirts; behind them stands the Void Armada with its dreadnoughts. Four sectors lead to the Void Core.
 
+**Visual language:** arcade cel-shaded sci-fi with instant readability. Player = cobalt/white/cyan,
+allies = teal/arctic, enemies = crimson/graphite, targets = gold, danger = neon red. Space is saturated
+violet/magenta nebula with a giant ringed planet, not black. Ships and rocks use a 3-step light ramp,
+dark-blue ink contour and cyan rim; the HUD is dark navy glass with cyan/gold bevels, gold timer brackets
+and a circular skill fan. The hangar is a panoramic dock with a holographic launch pad.
+
 ## 2. Controls
 
 | Action | Mouse + keyboard | Touch | Gamepad |
@@ -203,6 +209,17 @@ skirmish picks the location's own sky theme.
 
 ## 9. Changelog (design)
 
+- **2026-12-05 — Art-bible pass: arcade cel-shaded sci-fi:**
+  - Team/role color coding is now explicit: player cobalt/white/cyan, allies teal/arctic, enemies crimson/graphite,
+    objectives gold, danger neon red. Enemy bot skins are drawn from the crimson/graphite set, ally skins from
+    cobalt/teal/white.
+  - Skies use saturated violet/magenta nebula themes and a ~2.4× larger ringed gas giant as the landmark;
+    the boss arena uses the fire-amber theme from the reference.
+  - The hangar menu gains a panoramic circular dock, a dark glass holographic launch pad with cyan rings,
+    a three-quarter hero camera, round paint/trail swatches, gold upgrade/PLAY buttons and a gold timer bracket
+    in battle. The circular skill fan is now part of the desktop HUD as well.
+  - Asteroid rocks carry glowing cyan crystal veins; all ships, rocks and landmarks use the new 3-step cel shading
+    and ink contour for instant silhouette readability.
 - **2026-11-18 — Star Conflict-style arena expansion (12 locations):**
   - Added **Caldera** (volcanic mining caldera, magma sky), **Glacier** (frozen crystal canyon, icy sky),
     **Drydock** (capital-ship repair yard, rust sky) and **Ringworld** (thin planetary ring around a gas giant).

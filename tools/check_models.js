@@ -21,11 +21,12 @@ const REQUIRED = [
   "dreadnought_hull", "dreadnought_gen", "dreadnought_turret", "dreadnought_reactor",
   "asteroid_01", "asteroid_02", "asteroid_03", "asteroid_04", "asteroid_05",
   "asteroid_hollow", "station_core",
-  "beacon", "ring_gate",
+  "beacon", "ring_gate", "hangar_bay", "hangar_holo",
   "crystal_spire", "mining_rig", "derelict_hull", "jump_gate", "monolith", "comet_core",
   "projectile_laser", "projectile_plasma", "projectile_kinetic", "projectile_railgun",
   "projectile_missile", "vfx_sphere", "vfx_ring", "engine_trail", "pickup_crystal",
-  "star_dome", "sky_planets", "sky_sun", "sky_nebula_box",
+  "star_dome", "sky_planets", "sky_planet_giant", "sky_planet_rings",
+  "sky_nebula_sphere", "sky_sun",
   "tier_wings_t2", "tier_arms_t3", "tier_thrusters_t4", "tier_core_t5",
 ];
 

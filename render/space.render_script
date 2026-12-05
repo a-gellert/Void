@@ -5,9 +5,9 @@ local MSG_SET_VIEW_PROJ = hash("set_space_camera")
 local function create_clear_buffers()
     return {
         [graphics.BUFFER_TYPE_COLOR0_BIT] = vmath.vector4(
-            sys.get_config_number("render.clear_color_red", 0.025),
+            sys.get_config_number("render.clear_color_red", 0.055),
             sys.get_config_number("render.clear_color_green", 0.035),
-            sys.get_config_number("render.clear_color_blue", 0.065),
+            sys.get_config_number("render.clear_color_blue", 0.140),
             sys.get_config_number("render.clear_color_alpha", 1.0)
         ),
         [graphics.BUFFER_TYPE_DEPTH_BIT] = 1,
@@ -22,6 +22,8 @@ function init(self)
         model_additive = render.predicate({ "model_additive" }),
         model_nebula = render.predicate({ "model_nebula" }),
         model_sky = render.predicate({ "model_sky" }),
+        model_sky_depth = render.predicate({ "model_sky_depth" }),
+        model_sky_ring = render.predicate({ "model_sky_ring" }),
         gui = render.predicate({ "gui" }),
         debug_text = render.predicate({ "debug_text" }),
     }
@@ -69,7 +71,23 @@ function update(self)
     -- the opaque palette backing into alpha, so only the stars cover the cloud.
     render.draw(self.predicates.model_sky, world_opts)
 
+    -- Planets are opaque depth-tested sky objects: the depth buffer lets the
+    -- far half of the rings disappear behind the body and keeps asteroids in
+    -- front of the planet. Stars/nebula remain depth-free painted layers.
     render.enable_state(graphics.STATE_DEPTH_TEST)
+    render.enable_state(graphics.STATE_CULL_FACE)
+    render.set_depth_mask(true)
+    render.disable_state(graphics.STATE_BLEND)
+    render.draw(self.predicates.model_sky_depth, world_opts)
+
+    -- Transparent ring pass: test against the planet depth, never write depth.
+    render.set_depth_mask(false)
+    render.enable_state(graphics.STATE_BLEND)
+    render.set_blend_func(graphics.BLEND_FACTOR_SRC_ALPHA, graphics.BLEND_FACTOR_ONE_MINUS_SRC_ALPHA)
+    render.disable_state(graphics.STATE_CULL_FACE)
+    render.draw(self.predicates.model_sky_ring, world_opts)
+
+    render.set_depth_mask(true)
     render.enable_state(graphics.STATE_CULL_FACE)
     render.disable_state(graphics.STATE_BLEND)
     render.draw(self.predicates.model, world_opts)

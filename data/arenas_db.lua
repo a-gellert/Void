@@ -800,78 +800,82 @@ end
 --  * rust     — Drydock: amber-brown industrial dusk.
 --  * ringworld — Ringworld: deep blue planetary ring with a gas giant.
 M.THEMES = {
+    -- Kepler is the "ordinary arena" look from the art bible: deep violet space
+    -- with a saturated magenta nebula and a huge ringed planet.
     kepler = {
-        clear = { 0.012, 0.042, 0.058 }, stars = { 0.88, 1.0, 0.97, 1.0 },
-        dust = { 0.66, 1.0, 0.90 }, nebula = { 0.20, 0.86, 0.80 },
-        planet = { 0.30, 0.82, 0.95 }, sun = { 1.35, 1.18, 0.92 }, sky_rot = 2.01,
+        clear = { 0.055, 0.035, 0.140 }, stars = { 1.0, 0.94, 1.0, 1.0 },
+        dust = { 0.55, 0.96, 1.0 }, nebula = { 0.68, 0.20, 0.60 }, nebula_alpha = 0.62,
+        planet = { 0.95, 0.55, 0.95 }, sun = { 1.50, 1.20, 0.90 }, sky_rot = 0.10,
     },
+    -- Ion: cold indigo with an electric blue cloud bank (hangar backdrop).
     ion = {
-        clear = { 0.014, 0.022, 0.068 }, stars = { 0.82, 0.90, 1.0, 1.0 },
-        dust = { 0.70, 0.84, 1.0 }, nebula = { 0.30, 0.44, 1.0 },
-        planet = { 0.52, 0.74, 1.0 }, sun = { 1.08, 1.26, 1.48 }, sky_rot = 2.08,
+        clear = { 0.030, 0.040, 0.130 }, stars = { 0.90, 0.95, 1.0, 1.0 },
+        dust = { 0.60, 0.82, 1.0 }, nebula = { 0.34, 0.48, 1.0 }, nebula_alpha = 0.58,
+        planet = { 0.55, 0.74, 1.0 }, sun = { 1.25, 1.32, 1.55 }, sky_rot = 0.20,
     },
     crimson = {
-        clear = { 0.074, 0.010, 0.056 }, stars = { 1.0, 0.76, 0.95, 1.0 },
-        dust = { 0.96, 0.58, 0.96 }, nebula = { 1.0, 0.20, 0.76 },
-        planet = { 0.96, 0.34, 0.86 }, sun = { 1.52, 0.84, 1.26 }, sky_rot = 1.94,
+        clear = { 0.095, 0.018, 0.085 }, stars = { 1.0, 0.82, 0.95, 1.0 },
+        dust = { 1.0, 0.55, 0.85 }, nebula = { 0.98, 0.22, 0.62 }, nebula_alpha = 0.68,
+        planet = { 1.0, 0.36, 0.82 }, sun = { 1.68, 0.88, 1.22 }, sky_rot = -0.10,
     },
+    -- Fire-amber dreadnought sky from the boss reference.
     void = {
-        clear = { 0.060, 0.026, 0.010 }, stars = { 1.0, 0.86, 0.70, 1.0 },
-        dust = { 1.0, 0.70, 0.40 }, nebula = { 1.0, 0.44, 0.11 },
-        planet = { 1.0, 0.62, 0.22 }, sun = { 1.62, 1.06, 0.54 }, sky_rot = 2.14,
+        clear = { 0.110, 0.045, 0.020 }, stars = { 1.0, 0.86, 0.68, 1.0 },
+        dust = { 1.0, 0.68, 0.30 }, nebula = { 1.0, 0.46, 0.12 }, nebula_alpha = 0.66,
+        planet = { 1.0, 0.60, 0.24 }, sun = { 1.80, 1.08, 0.56 }, sky_rot = 0.12,
     },
     -- Location themes for the wider arena roster.
     cryo = {
-        clear = { 0.018, 0.048, 0.076 }, stars = { 0.84, 0.95, 1.0, 1.0 },
-        dust = { 0.70, 0.92, 1.0 }, nebula = { 0.34, 0.70, 1.0 },
-        planet = { 0.58, 0.88, 1.0 }, sun = { 1.18, 1.36, 1.58 }, sky_rot = 2.22,
+        clear = { 0.028, 0.058, 0.135 }, stars = { 0.88, 0.96, 1.0, 1.0 },
+        dust = { 0.66, 0.92, 1.0 }, nebula = { 0.34, 0.72, 1.0 }, nebula_alpha = 0.56,
+        planet = { 0.58, 0.88, 1.0 }, sun = { 1.22, 1.38, 1.60 }, sky_rot = 0.18,
     },
     ember = {
-        clear = { 0.062, 0.026, 0.010 }, stars = { 1.0, 0.82, 0.62, 1.0 },
-        dust = { 1.0, 0.62, 0.26 }, nebula = { 1.0, 0.36, 0.07 },
-        planet = { 1.0, 0.52, 0.18 }, sun = { 1.72, 0.94, 0.42 }, sky_rot = 1.88,
+        clear = { 0.105, 0.040, 0.016 }, stars = { 1.0, 0.84, 0.64, 1.0 },
+        dust = { 1.0, 0.64, 0.28 }, nebula = { 1.0, 0.38, 0.08 }, nebula_alpha = 0.62,
+        planet = { 1.0, 0.54, 0.20 }, sun = { 1.72, 0.98, 0.46 }, sky_rot = 0.08,
     },
     miasma = {
-        clear = { 0.018, 0.050, 0.034 }, stars = { 0.74, 1.0, 0.82, 1.0 },
-        dust = { 0.54, 1.0, 0.64 }, nebula = { 0.24, 1.0, 0.44 },
-        planet = { 0.42, 0.94, 0.54 }, sun = { 1.08, 1.52, 0.98 }, sky_rot = 1.97,
+        clear = { 0.024, 0.085, 0.055 }, stars = { 0.78, 1.0, 0.86, 1.0 },
+        dust = { 0.54, 1.0, 0.66 }, nebula = { 0.20, 0.96, 0.46 }, nebula_alpha = 0.54,
+        planet = { 0.42, 0.94, 0.56 }, sun = { 1.12, 1.52, 1.02 }, sky_rot = 0.22,
     },
     abyss = {
-        clear = { 0.034, 0.012, 0.060 }, stars = { 0.88, 0.72, 1.0, 1.0 },
-        dust = { 0.70, 0.50, 1.0 }, nebula = { 0.60, 0.18, 1.0 },
-        planet = { 0.70, 0.40, 1.0 }, sun = { 1.36, 0.80, 1.76 }, sky_rot = 2.06,
+        clear = { 0.060, 0.020, 0.115 }, stars = { 0.92, 0.78, 1.0, 1.0 },
+        dust = { 0.72, 0.52, 1.0 }, nebula = { 0.64, 0.20, 1.0 }, nebula_alpha = 0.62,
+        planet = { 0.74, 0.42, 1.0 }, sun = { 1.40, 0.82, 1.76 }, sky_rot = 0.15,
     },
     -- Second wave of location themes: volcanic, frozen, industrial and
     -- planetary-ring palettes for the expanded arena roster.
     magma = {
-        clear = { 0.070, 0.012, 0.006 }, stars = { 1.0, 0.74, 0.58, 1.0 },
-        dust = { 1.0, 0.52, 0.18 }, nebula = { 1.0, 0.18, 0.04 }, nebula_alpha = 0.36,
-        planet = { 1.0, 0.42, 0.12 }, sun = { 1.80, 0.86, 0.30 }, sky_rot = 2.31,
+        clear = { 0.120, 0.028, 0.010 }, stars = { 1.0, 0.76, 0.60, 1.0 },
+        dust = { 1.0, 0.54, 0.18 }, nebula = { 1.0, 0.22, 0.04 }, nebula_alpha = 0.64,
+        planet = { 1.0, 0.44, 0.12 }, sun = { 1.82, 0.88, 0.32 }, sky_rot = -0.05,
     },
     glacier = {
-        clear = { 0.010, 0.044, 0.070 }, stars = { 0.82, 0.96, 1.0, 1.0 },
-        dust = { 0.62, 0.92, 1.0 }, nebula = { 0.24, 0.62, 1.0 }, nebula_alpha = 0.22,
-        planet = { 0.48, 0.86, 1.0 }, sun = { 1.10, 1.38, 1.62 }, sky_rot = 1.78,
+        clear = { 0.020, 0.062, 0.115 }, stars = { 0.86, 0.96, 1.0, 1.0 },
+        dust = { 0.62, 0.92, 1.0 }, nebula = { 0.26, 0.68, 1.0 }, nebula_alpha = 0.48,
+        planet = { 0.50, 0.86, 1.0 }, sun = { 1.14, 1.38, 1.62 }, sky_rot = 0.25,
     },
     rust = {
-        clear = { 0.038, 0.028, 0.016 }, stars = { 1.0, 0.84, 0.62, 1.0 },
-        dust = { 0.92, 0.66, 0.32 }, nebula = { 0.62, 0.34, 0.16 }, nebula_alpha = 0.24,
-        planet = { 0.78, 0.54, 0.30 }, sun = { 1.44, 1.00, 0.52 }, sky_rot = 2.42,
+        clear = { 0.085, 0.052, 0.028 }, stars = { 1.0, 0.86, 0.64, 1.0 },
+        dust = { 0.94, 0.68, 0.34 }, nebula = { 0.72, 0.38, 0.16 }, nebula_alpha = 0.50,
+        planet = { 0.82, 0.56, 0.32 }, sun = { 1.48, 1.04, 0.56 }, sky_rot = 0.10,
     },
     ringworld = {
-        clear = { 0.010, 0.024, 0.060 }, stars = { 0.86, 0.94, 1.0, 1.0 },
-        dust = { 0.58, 0.74, 1.0 }, nebula = { 0.28, 0.36, 0.96 }, nebula_alpha = 0.18,
-        planet = { 0.72, 0.82, 1.0 }, sun = { 1.28, 1.20, 1.06 }, sky_rot = 1.62,
+        clear = { 0.024, 0.040, 0.110 }, stars = { 0.90, 0.95, 1.0, 1.0 },
+        dust = { 0.58, 0.76, 1.0 }, nebula = { 0.30, 0.40, 0.98 }, nebula_alpha = 0.46,
+        planet = { 0.76, 0.84, 1.0 }, sun = { 1.30, 1.22, 1.08 }, sky_rot = 0.00,
     },
     citadel = {
-        clear = { 0.010, 0.046, 0.042 }, stars = { 0.82, 1.0, 0.92, 1.0 },
-        dust = { 0.48, 1.0, 0.80 }, nebula = { 0.12, 0.88, 0.64 }, nebula_alpha = 0.28,
-        planet = { 0.36, 0.95, 0.78 }, sun = { 1.52, 1.38, 0.82 }, sky_rot = 2.55,
+        clear = { 0.018, 0.080, 0.070 }, stars = { 0.86, 1.0, 0.94, 1.0 },
+        dust = { 0.50, 1.0, 0.82 }, nebula = { 0.14, 0.94, 0.70 }, nebula_alpha = 0.52,
+        planet = { 0.38, 0.95, 0.80 }, sun = { 1.54, 1.40, 0.86 }, sky_rot = 0.28,
     },
     maelstrom = {
-        clear = { 0.026, 0.014, 0.064 }, stars = { 0.90, 0.84, 1.0, 1.0 },
-        dust = { 0.55, 0.92, 1.0 }, nebula = { 0.28, 0.72, 1.0 }, nebula_alpha = 0.34,
-        planet = { 0.86, 0.42, 1.0 }, sun = { 1.22, 1.46, 1.72 }, sky_rot = 1.72,
+        clear = { 0.060, 0.026, 0.130 }, stars = { 0.94, 0.86, 1.0, 1.0 },
+        dust = { 0.58, 0.94, 1.0 }, nebula = { 0.32, 0.76, 1.0 }, nebula_alpha = 0.58,
+        planet = { 0.90, 0.44, 1.0 }, sun = { 1.24, 1.46, 1.72 }, sky_rot = 0.16,
     },
 }
 

@@ -24,8 +24,8 @@ void main()
     float t = var_t;
     float radial = clamp(length(var_local.xy) / 0.34, 0.0, 1.0);
 
-    vec3 tail_colour = base.rgb * tint.rgb * 1.55 + tint.rgb * 0.18;
-    vec3 hot_core = vec3(1.42, 1.36, 1.28);
+    vec3 tail_colour = base.rgb * tint.rgb * 2.05 + tint.rgb * 0.30;
+    vec3 hot_core = vec3(1.62, 1.52, 1.40);
     vec3 colour = mix(hot_core, tail_colour, smoothstep(0.01, 0.38, t));
 
     // Bright white nozzle base, soft coloured plume, fading tip.
@@ -33,13 +33,13 @@ void main()
     float tip_fade = 1.0 - smoothstep(0.82, 1.0, t);
     float alpha = body * tip_fade * clamp(base.a * tint.w * 1.15, 0.0, 1.0);
     // White-hot centre line keeps the plume readable even at high boost.
-    colour += hot_core * pow(1.0 - radial, 3.0) * (1.0 - t * 0.45) * 0.38;
+    colour += hot_core * pow(1.0 - radial, 3.0) * (1.0 - t * 0.45) * 0.52;
 
     // Extra Fresnel-like rim on the plume gives it volume in space.
     vec3 view_dir = normalize(-var_position.xyz);
     float rim = pow(1.0 - max(dot(normalize(var_normal), view_dir), 0.0), 2.0);
-    colour += tail_colour * rim * (0.52 + 0.40 * t);
-    colour = colour / (colour + vec3(0.96)) * 1.28;
+    colour += tail_colour * rim * (0.62 + 0.40 * t);
+    colour = colour / (colour + vec3(0.88)) * 1.34;
 
     out_fragColor = vec4(colour, clamp(alpha, 0.0, 1.0));
 }

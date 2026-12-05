@@ -1,5 +1,5 @@
 name: "space_planet"
-tags: "model_sky"
+tags: "model_sky_depth"
 vertex_program: "/assets/materials/space_palette.vp"
 fragment_program: "/assets/materials/space_planet.fp"
 vertex_space: VERTEX_SPACE_LOCAL
@@ -51,10 +51,10 @@ fragment_constants {
 }
 samplers {
   name: "tex0"
-  wrap_u: WRAP_MODE_CLAMP_TO_EDGE
+  wrap_u: WRAP_MODE_REPEAT
   wrap_v: WRAP_MODE_CLAMP_TO_EDGE
-  filter_min: FILTER_MODE_MIN_NEAREST
-  filter_mag: FILTER_MODE_MAG_NEAREST
+  filter_min: FILTER_MODE_MIN_LINEAR
+  filter_mag: FILTER_MODE_MAG_LINEAR
   max_anisotropy: 1.0
 }
 max_page_count: 0

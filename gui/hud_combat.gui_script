@@ -34,11 +34,11 @@ local EDGE_RATE = 2.5            -- max rad/s aim rotation while an uncaptured c
 local EDGE_ZONE = 0.10
 local DOUBLE_TAP_WINDOW = 0.25
 
--- Reticle reads white in neutral flight and neon green when a target is locked.
-local RETICLE_NEUTRAL = vmath.vector4(0.98, 1.0, 1.0, 0.88)
-local RETICLE_LOCK = vmath.vector4(0.26, 1.0, 0.55, 0.96)
+-- Reticle reads cyan in neutral flight and gold when a target is locked.
+local RETICLE_NEUTRAL = vmath.vector4(0.114, 0.949, 1.0, 0.82)
+local RETICLE_LOCK = vmath.vector4(1.0, 0.80, 0.20, 0.98)
 local CD_DARK = vmath.vector4(0.02, 0.04, 0.08, 0.72)
-local TOUCH_PASSIVE_ALPHA = 0.35
+local TOUCH_PASSIVE_ALPHA = 0.42
 local TOUCH_FLASH_TIME = 0.18
 
 local function is_mobile_platform()
@@ -117,6 +117,8 @@ end
 local function make_action(self, id, x, y, size, color, label, keyhint, icon_sprite)
     local node = ui.box(self.root, x, y, size, size, color, "btn_circle")
     gui.set_clipping_mode(node, gui.CLIPPING_MODE_STENCIL)
+    -- Dark inner disc leaves the coloured rim visible (reference skill buttons).
+    local disc = ui.box(node, 0, 0, size * 0.83, size * 0.83, vmath.vector4(0.03, 0.055, 0.12, 0.92), "btn_circle")
     local cd = ui.box(node, 0, -size * 0.5, size, size, CD_DARK)
     gui.set_pivot(cd, gui.PIVOT_S)
     local icon = ui.box(node, 0, label == "" and 0 or size * 0.10, size * 0.36, size * 0.36, ui.C_WHITE,
@@ -124,7 +126,7 @@ local function make_action(self, id, x, y, size, color, label, keyhint, icon_spr
     local lbl = ui.text(node, 0, -size * 0.29, label, size > 130 and 0.34 or 0.27, ui.C_WHITE)
     local key = ui.text(node, 0, -size * 0.40, keyhint or "", 0.24, ui.C_DIM)
     local b = {
-        id = id, node = node, cd = cd, icon = icon, lbl = lbl, key = key,
+        id = id, node = node, cd = cd, disc = disc, icon = icon, lbl = lbl, key = key,
         size = size, color = color, base = label, icon_base = icon_sprite or "dot",
     }
     self.actions[id] = b
@@ -268,12 +270,12 @@ local function build(self)
     end
 
     -- Centre: reticle, steering ring + cursor, lock, lead pip, hit marker
-    self.reticle = ui.box(self.root, 960, 540, 200, 200, vmath.vector4(0.15, 0.78, 0.85, 0.55), "reticle")
+    self.reticle = ui.box(self.root, 960, 540, 200, 200, vmath.vector4(0.114, 0.949, 1.0, 0.58), "reticle")
     -- Nose marker: where the ship currently points (it chases the reticle)
     self.steer_cursor = ui.box(self.root, 960, 540, 34, 34, vmath.vector4(0.85, 0.95, 1.0, 0.75), "lock_ring")
     self.hit_marker = ui.box(self.root, 960, 540, 56, 56, ui.C_WHITE, "hit_marker")
     gui.set_enabled(self.hit_marker, false)
-    self.lock_ring = ui.box(self.root, 960, 540, 86, 86, ui.C_CORAL, "lock_ring")
+    self.lock_ring = ui.box(self.root, 960, 540, 86, 86, ui.C_GOLD, "lock_ring")
     self.lock_name = ui.text(self.lock_ring, 0, 58, "", 0.36, ui.C_WHITE)
     self.lock_dist = ui.text(self.lock_ring, 56, 0, "", 0.3, ui.C_DIM, gui.PIVOT_W)
     local _, lsf = ui.bar(self.lock_ring, 0, -52, 92, 7, ui.C_SHIELD, ui.C_BG)
@@ -288,10 +290,11 @@ local function build(self)
 
     -- Top third: score bar + objective + boss/protect + hint + banner.
     -- The central 200 px battle focus stays free of system text.
-    self.top_bar = ui.box(self.root, 960, 1030, 600, 64, ui.C_BG, "panel_rounded")
-    self.txt_score_t1 = ui.text(self.top_bar, -190, -2, "0", 0.74, ui.C_AQUA)
-    self.txt_timer = ui.text(self.top_bar, 0, -2, "00:00", 0.7, ui.C_WHITE)
-    self.txt_score_t2 = ui.text(self.top_bar, 190, -2, "0", 0.74, ui.C_CORAL)
+    self.top_bar = ui.box(self.root, 960, 1030, 660, 64, ui.C_BG, "panel_rounded")
+    self.timer_deco = ui.box(self.top_bar, 0, 0, 250, 62, ui.C_GOLD, "timer_frame")
+    self.txt_score_t1 = ui.text(self.top_bar, -222, -2, "0", 0.74, ui.C_AQUA)
+    self.txt_timer = ui.text(self.top_bar, 0, -2, "00:00", 0.7, ui.C_AQUA)
+    self.txt_score_t2 = ui.text(self.top_bar, 222, -2, "0", 0.74, ui.C_CORAL)
     self.obj_panel = ui.box(self.root, 960, 968, 640, 50, ui.C_BG, "panel_rounded")
     self.txt_obj = ui.text(self.obj_panel, 0, 7, "", 0.4, ui.C_WHITE)
     self.obj_bar_bg, self.obj_bar = ui.bar(self.obj_panel, 0, -14, 560, 5, ui.C_GOLD)
@@ -324,6 +327,7 @@ local function build(self)
     self.txt_meta = ui.text(self.status, -185, 64, "", 0.36, ui.C_DIM, gui.PIVOT_W)
     self.txt_speed = ui.text(self.status, 185, 64, "", 0.36, ui.C_WHITE, gui.PIVOT_E)
     ui.text(self.status, -185, 36, i18n.t("shield"), 0.28, ui.C_SHIELD, gui.PIVOT_W)
+    ui.box(self.status, -199, 18, 3, 132, ui.C_AQUA, "white")
     self.sh_bg, self.sh_fill = ui.bar(self.status, 40, 36, 280, 14, ui.C_SHIELD)
     self.lbl_hull = ui.text(self.status, -185, 12, i18n.t("hull"), 0.28, ui.C_GREEN, gui.PIVOT_W)
     self.hp_bg, self.hp_fill = ui.bar(self.status, 40, 12, 280, 16, ui.C_GREEN)
@@ -362,7 +366,7 @@ local function build(self)
     end
 
     -- Radar (bottom left, above the systems strip)
-    self.radar = ui.box(self.root, 225, 388, 210, 210, vmath.vector4(0.25, 0.75, 0.85, 0.85), "radar")
+    self.radar = ui.box(self.root, 225, 388, 210, 210, vmath.vector4(0.114, 0.949, 1.0, 0.62), "radar")
     self.radar_me = ui.box(self.radar, 0, 0, 16, 16, ui.C_WHITE, "arrow_up")
     self.blips = {}
     for i = 1, N_BLIPS do
@@ -388,10 +392,10 @@ local function build(self)
     local L = self.action_layout
     make_action(self, "dash", L.dash.x, L.dash.y, L.dash.size, ui.C_AQUA, "", "SPACE", "icon_dash")
     make_action(self, "missile", L.missile.x, L.missile.y, L.missile.size, ui.C_AMBER, "", "F", "icon_rocket")
-    make_action(self, "boost", L.boost.x, L.boost.y, L.boost.size, ui.C_ENERGY, "", "SHIFT", "icon_bolt")
-    make_action(self, "mod1", L.mod1.x, L.mod1.y, L.mod1.size, ui.C_ELEV, "", "Q", "icon_gear")
-    make_action(self, "mod2", L.mod2.x, L.mod2.y, L.mod2.size, ui.C_ELEV, "", "E", "icon_gear")
-    make_action(self, "fire", L.fire.x, L.fire.y, L.fire.size, ui.C_CORAL, "", "", "icon_fire")
+    make_action(self, "boost", L.boost.x, L.boost.y, L.boost.size, ui.C_GOLD, "", "SHIFT", "icon_bolt")
+    make_action(self, "mod1", L.mod1.x, L.mod1.y, L.mod1.size, ui.C_PURPLE, "", "Q", "icon_gear")
+    make_action(self, "mod2", L.mod2.x, L.mod2.y, L.mod2.size, ui.C_PURPLE, "", "E", "icon_gear")
+    make_action(self, "fire", L.fire.x, L.fire.y, L.fire.size, ui.C_AQUA, "", "", "icon_fire")
 
     -- Touch stick
     self.stick_base = ui.box(self.root, 260, 300, 200, 200, vmath.vector4(1, 1, 1, 0.3), "stick_base")
@@ -794,7 +798,7 @@ local function action_readout(id, p, m)
         return cd, 1, "", p.boosting and ui.C_GOLD or ui.C_ENERGY, "icon_bolt"
     elseif id == "fire" then
         local hot = input_state.fire or (set.autofire and p.locked_target)
-        return 0, 1, "", hot and ui.C_GOLD or ui.C_CORAL, "icon_fire"
+        return 0, 1, "", hot and ui.C_GOLD or ui.C_WHITE, "icon_fire"
     end
     return 0, 1, "", ui.C_WHITE, "dot"
 end
@@ -803,12 +807,15 @@ local update_desktop_systems
 
 local function update_actions(self, p, m)
     local touch = input_state.device == "touch"
+    local idle_alpha = touch and TOUCH_PASSIVE_ALPHA or 0.86
     for _, b in ipairs(self.action_list) do
         local enabled = true
         if b.id == "missile" then enabled = (p.missiles_max or 0) > 0 end
-        local visible = touch and p.alive and enabled
+        -- The circular skill fan is part of the signature HUD on desktop too;
+        -- it doubles as a cooldown readout with key badges.
+        local visible = p.alive and enabled
         gui.set_enabled(b.node, visible)
-        gui.set_enabled(b.key, false) -- pictograms only on touch
+        gui.set_enabled(b.key, (not touch) and visible)
         if visible then
             local cd, cd_max, text, icon_color, sprite = action_readout(b.id, p, m)
             if b.current_sprite ~= sprite then
@@ -820,10 +827,10 @@ local function update_actions(self, p, m)
             end
             local flash = self.flash[b.id] or 0
             local held = (self.held[b.id] ~= nil) or (b.id == "fire" and (self.mouse_fire or input_state.fire))
-            local alpha = (flash > 0 or held) and 1.0 or TOUCH_PASSIVE_ALPHA
+            local alpha = (flash > 0 or held) and 1.0 or idle_alpha
             style_action(b, alpha, icon_color)
-            local pop = 1.0
-            if flash > 0 then pop = 1.0 + 0.10 * (flash / TOUCH_FLASH_TIME) end
+            local pop = touch and 1.0 or 0.82
+            if flash > 0 then pop = pop + 0.08 * (flash / TOUCH_FLASH_TIME) end
             set_scale(b.node, pop)
             tmp_scale.x, tmp_scale.y = 1, math.max(0.001, math.min(1, cd / math.max(0.01, cd_max)))
             gui.set_scale(b.cd, tmp_scale)
@@ -837,7 +844,8 @@ end
 -- Compact left-bottom module / missile status used whenever the touch fan is hidden.
 function update_desktop_systems(self, p, m, touch)
     if not self.sys_panel then return end
-    gui.set_enabled(self.sys_panel, not touch)
+    -- The circular fan now carries cooldowns and key badges on every device.
+    gui.set_enabled(self.sys_panel, false)
     if touch or not p then return end
     local glow = m.charge_glow or 0
     for id, chip in pairs(self.sys) do
@@ -871,7 +879,7 @@ local function update_hud(self, m, dt)
     -- Top bar
     local secs = math.max(0, math.ceil(m.timer))
     gui.set_text(self.txt_timer, string.format("%02d:%02d", math.floor(secs / 60), secs % 60))
-    gui.set_color(self.txt_timer, (secs <= 15) and ui.C_CORAL or ui.C_WHITE)
+    gui.set_color(self.txt_timer, (secs <= 15) and ui.C_CORAL or ui.C_AQUA)
     local show_scores = m.score_kind == "kills" or m.score_kind == "percent"
     gui.set_enabled(self.txt_score_t1, show_scores)
     gui.set_enabled(self.txt_score_t2, show_scores)
@@ -1080,7 +1088,7 @@ local function update_hud(self, m, dt)
             gui.set_text(self.lock_name, label)
             local dist = math.sqrt(math3d.vec_dist_sq(p.pos, lt.pos))
             gui.set_text(self.lock_dist, string.format("%dm", math.floor(dist)))
-            gui.set_color(self.lock_ring, dist <= p.weapon_range and ui.C_CORAL or ui.C_DIM)
+            gui.set_color(self.lock_ring, dist <= p.weapon_range and ui.C_GOLD or ui.C_DIM)
         end
         local lp = lt.pos
         if lt.vel then

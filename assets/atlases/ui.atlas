@@ -5,6 +5,12 @@ images {
   image: "/assets/ui/panel_rounded.png"
 }
 images {
+  image: "/assets/ui/panel_frame.png"
+}
+images {
+  image: "/assets/ui/timer_frame.png"
+}
+images {
   image: "/assets/ui/reticle.png"
 }
 images {

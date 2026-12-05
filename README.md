@@ -12,7 +12,11 @@ Model previews: `docs/model_previews/` (ships, environment, hero sheet, in-game 
 - 6 ships in 3 roles (unique Blender-authored hulls in classic space-opera archetypes), 4 upgrade nodes, 9 role modules, guided missiles, cosmetics.
 - Class-specific weapons and effects: plasma needles for interceptors, alternating kinetic tracers for fighters, heavy
   railgun lances with recoil and shockwaves for frigates; additive energy, brighter trails and new volcanic/ice asteroids.
-- Ringed gas giant, ice/red worlds, distant sun, galactic star band and soft nebula in every arena.
+- Seamless nebula sky sphere, textured ringed gas giant with depth-correct rings, smooth ice/red worlds,
+  distant sun, galactic star band and soft nebula in every arena.
+- Cel-shaded arcade art: 3-step light, ink contours, cyan rim, saturated violet/magenta skies, cyan crystal
+  asteroid veins, gold gate rings, and a dark-navy HUD with cyan/gold bezels and a circular skill fan.
+- Panoramic hangar dock with a holographic launch platform, class cards, upgrade rows and gold PLAY button.
 - Mouse + keyboard, touch (multi-touch stick + buttons) and gamepad. EN / RU / PT / TR.
 
 Docs:
@@ -22,9 +26,10 @@ Docs:
 - `docs/SUBMISSION_CHECKLIST.md` — platform moderation requirements and step-by-step submission guide.
 - `PROJECT_DOCS.md` — architecture, module contracts, build and test.
 
-Build: see `PROJECT_DOCS.md` §5. UI/SFX/palette/font assets are generated with `node tools/gen_assets.js`;
-the layered nebula skybox with `node tools/gen_nebula_box.js`; 3D models are authored in Blender with
-`tools/blender/gen_models.py` and validated by `node tools/check_models.js`.
+Build: see `PROJECT_DOCS.md` §5. UI/SFX/palette/font/planet-texture assets are generated with
+`node tools/gen_assets.js`; the seamless sky sphere, planets and rings are authored in Blender with
+`tools/blender/gen_models.py` (headless or via the live Blender MCP) and validated by
+`node tools/check_models.js`.
 
 Web portals: the project uses the Playgama Bridge extension (`bridge-defold` v2.4.0) with a Poki-SDK
 compatibility proxy; lock the dependency version in `game.project` before release.

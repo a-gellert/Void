@@ -343,7 +343,7 @@ function M.set_ship_trail_dash(slot, dash_factor)
     -- Boost/dash stretches the plume 2.5x (the release-plan juice target).
     local z_scale = (1.0 + 1.5 * df) * base
     local xy_scale = (1.0 + 0.45 * df) * base
-    local z_offset = 2.25 * (z_scale - 1.0)
+    local z_offset = 3.0 * (z_scale - 1.0)
     stretch_vec.x, stretch_vec.y, stretch_vec.z, stretch_vec.w = xy_scale, xy_scale, z_scale, z_offset
     go.set(slot.urls.trail, "stretch", stretch_vec)
     local c = slot.trail_color or { 1, 1, 1 }

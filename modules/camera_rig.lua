@@ -160,16 +160,22 @@ function M.set_hangar_framing(offset_x, dist)
     hangar_dist_target = dist or 12.0
 end
 
+function M.get_hangar_angle()
+    return hangar_angle
+end
+
 function M.update_hangar(target_pos, dt)
     hangar_angle = hangar_angle + dt * 0.38
     local t = math.min(1.0, dt * 4.0)
     hangar_offset.x = math3d.lerp(hangar_offset.x, hangar_offset_target.x, t)
     hangar_dist = math3d.lerp(hangar_dist, hangar_dist_target, t)
     local cx = target_pos.x + math.sin(hangar_angle) * hangar_dist
-    local cy = target_pos.y + 6.2
+    -- Three-quarter hero view: high enough to read the hull top, low enough to
+    -- keep the ringed planet in the panoramic window.
+    local cy = target_pos.y + 3.6
     local cz = target_pos.z + math.cos(hangar_angle) * hangar_dist
     local eye = vmath.vector3(cx, cy, cz)
-    local look = target_pos + vmath.vector3(0, -0.4, 0)
+    local look = target_pos + vmath.vector3(0, -0.3, 0)
     -- Shift both eye and target along the camera's right vector for off-centre framing.
     local fwd = math3d.normalize_or_default(look - eye)
     local right = math3d.normalize_or_default(vmath.cross(fwd, UP), vmath.vector3(1, 0, 0))

@@ -43,14 +43,14 @@ def rnd():
 # Palette (kept in sync with tools/gen_assets.js)
 # ---------------------------------------------------------------------------
 SKINS = [
-    ("#2D8CFF", "#DCEEFF", "#1A2538", "#00E5FF"),
-    ("#E53935", "#FFCDD2", "#261619", "#FF7043"),
-    ("#00BFA5", "#D7FFF7", "#14292B", "#64FFDA"),
-    ("#F5A623", "#FFF3D6", "#2B2112", "#FFD54F"),
+    ("#247BFF", "#F2F7FF", "#17225A", "#1DF2FF"),
+    ("#C9243F", "#FFD9E0", "#2A1420", "#FF2A4B"),
+    ("#00BFA5", "#E7FFF9", "#0F2E33", "#64FFDA"),
+    ("#FFB81C", "#FFF6D9", "#3A2A0E", "#FFF099"),
     ("#8E24AA", "#F3E5F5", "#1F1429", "#EA80FC"),
-    ("#43A047", "#DCEDC8", "#18291A", "#69F0AE"),
-    ("#ECEFF1", "#FFFFFF", "#263238", "#26C6DA"),
-    ("#37474F", "#78909C", "#11171A", "#FF5252"),
+    ("#2ECC71", "#D7FFE4", "#123524", "#69F0AE"),
+    ("#ECEFF1", "#FFFFFF", "#26324A", "#26C6DA"),
+    ("#3A3F52", "#8A97B0", "#141829", "#FF2A4B"),
     ("#F45B7A", "#FFE4EA", "#2D1820", "#FF80AB"),
     ("#D81B60", "#FCE4EC", "#24111B", "#00E5FF"),
     ("#D4A373", "#FAEDCD", "#2B2218", "#FFB703"),
@@ -69,12 +69,12 @@ SKINS = [
     ("#BA68C8", "#F3E5F5", "#241529", "#E040FB"),
 ]
 
-ROW8 = ["#B0BEC5", "#607D8B", "#37474F", "#FFC107", "#CFD8DC", "#263238", "#00E5FF", "#FF5252"]
-ROW9 = ["#546E7A", "#455A64", "#37474F", "#263238", "#78909C", "#90A4AE", "#4E342E", "#00B0FF"]
-ROW10 = ["#263238", "#37474F", "#B71C1C", "#FF5252", "#CFD8DC", "#FFAB00", "#00E5FF", "#101820"]
+ROW8 = ["#CFE0FF", "#607D9B", "#2C3654", "#FFC107", "#E8F2FF", "#171E33", "#1DF2FF", "#FF2A4B"]
+ROW9 = ["#3A4258", "#4C5670", "#2A3044", "#1A1F30", "#66728C", "#8794AC", "#3B3450", "#1DF2FF"]
+ROW10 = ["#252A3D", "#3A4054", "#C9243F", "#FF2A4B", "#CFE0FF", "#FFB81C", "#1DF2FF", "#0E1124"]
 ROW14 = [
-    "#00E5FF", "#FF3D00", "#69F0AE", "#FFD740", "#FF6D00", "#E040FB", "#FFFFFF",
-    "#2979FF", "#FF1744", "#00E676", "#F50057", "#FFEA00",
+    "#1DF2FF", "#FF3D2E", "#54F5A8", "#FFCC33", "#FF8C1A", "#D65CFF", "#FFFFFF",
+    "#247BFF", "#FF2A4B", "#33F5A6", "#FF4FB8", "#FFF099",
 ]
 
 
@@ -113,6 +113,7 @@ class Model:
         self.faces = []
         self.cells = []
         self.face_uvs = []
+        self.smooth = False
 
     def vert(self, p):
         self.verts.append((float(p[0]), float(p[1]), float(p[2])))
@@ -337,6 +338,73 @@ class Model:
                 a, b, cc, d = grid[iv][iu], grid[iv][n], grid[iv + 1][n], grid[iv + 1][iu]
                 self.quad(a, b, cc, d, col)
 
+    def uv_sphere(self, center, radius, seg_u, seg_v, cell,
+                  cells_by_row=None, texture=False, scale=(1, 1, 1)):
+        """Smooth-shaded UV sphere.
+
+        Palette planets use cell-center UVs with a different cell per latitude
+        row; textured planets get a continuous equirectangular UV map with a
+        duplicated seam so the texture can wrap cleanly.
+        """
+        c = Vector(center)
+        rows = []
+        for iv in range(1, seg_v):
+            phi = math.pi * iv / seg_v
+            rr = math.sin(phi) * radius
+            yy = math.cos(phi) * radius
+            row = []
+            for iu in range(seg_u + 1):
+                theta = 2.0 * math.pi * iu / seg_u
+                p = Vector((math.cos(theta) * rr * scale[0],
+                            yy * scale[1],
+                            math.sin(theta) * rr * scale[2]))
+                row.append(self.vert(c + p))
+            rows.append(row)
+        top = self.vert(c + Vector((0, radius * scale[1], 0)))
+        bottom = self.vert(c + Vector((0, -radius * scale[1], 0)))
+        self.smooth = True
+
+        def row_cell(iv):
+            if not cells_by_row:
+                return cell
+            idx = int((iv - 1) / max(1, seg_v - 2) * len(cells_by_row))
+            return cells_by_row[min(len(cells_by_row) - 1, max(0, idx))]
+
+        for iu in range(seg_u):
+            u0, u1 = max(0.001, iu / seg_u), min(0.999, (iu + 1) / seg_u)
+            v1 = 1.0 / seg_v
+            uvs = [((iu + 0.5) / seg_u, 0.002), (u0, v1), (u1, v1)] if texture else None
+            self.face([top, rows[0][iu], rows[0][iu + 1]], row_cell(1), uvs)
+        for iv in range(len(rows) - 1):
+            for iu in range(seg_u):
+                u0, u1 = max(0.001, iu / seg_u), min(0.999, (iu + 1) / seg_u)
+                v0, v1 = (iv + 1) / seg_v, (iv + 2) / seg_v
+                uvs = [(u0, v0), (u1, v0), (u1, v1), (u0, v1)] if texture else None
+                self.face([rows[iv][iu], rows[iv][iu + 1],
+                           rows[iv + 1][iu + 1], rows[iv + 1][iu]],
+                          row_cell(iv + 1), uvs)
+        for iu in range(seg_u):
+            u0, u1 = max(0.001, iu / seg_u), min(0.999, (iu + 1) / seg_u)
+            v1 = 1.0 - 1.0 / seg_v
+            uvs = [((iu + 0.5) / seg_u, 0.998), (u1, v1), (u0, v1)] if texture else None
+            self.face([bottom, rows[-1][iu + 1], rows[-1][iu]],
+                      row_cell(seg_v - 1), uvs)
+
+    def planet_ring(self, center, inner, outer, seg, cell, rot=None, texture=False):
+        """Flat double-sided annulus; UV u = angle, v = inner->outer."""
+        c = Vector(center)
+        m = Euler(rot, "XYZ").to_matrix() if rot is not None else Matrix.Identity(3)
+        vi, vo = [], []
+        for iu in range(seg + 1):
+            a = 2.0 * math.pi * iu / seg
+            d = Vector((math.cos(a), math.sin(a), 0.0))
+            vi.append(self.vert(c + m @ (d * inner)))
+            vo.append(self.vert(c + m @ (d * outer)))
+        for iu in range(seg):
+            u0, u1 = max(0.001, iu / seg), min(0.999, (iu + 1) / seg)
+            uvs = [(u0, 0.002), (u1, 0.002), (u1, 0.998), (u0, 0.998)] if texture else None
+            self.face([vi[iu], vi[iu + 1], vo[iu + 1], vo[iu]], cell, uvs)
+
     def torus(self, center, major, minor, seg_major, seg_minor, cell, axis="Z",
               noise=0.0, seed=0.0, cells=None):
         cells = cells or {}
@@ -406,7 +474,8 @@ class Model:
             self.face([top, mid[i], mid[n]], cell)
             self.face([bot, mid[n], mid[i]], cell)
 
-    def billboard(self, center, tangent, bitangent, size, cell, inward, size2=None, uv=False):
+    def billboard(self, center, tangent, bitangent, size, cell, inward, size2=None, uv=False,
+                  cell_uv=False):
         c = Vector(center)
         t = Vector(tangent).normalized() * size
         b = Vector(bitangent).normalized() * (size if size2 is None else size2)
@@ -419,7 +488,17 @@ class Model:
         normal = (p1 - p0).cross(p2 - p0)
         if normal.dot(n) < 0:
             p0, p1, p2, p3 = p0, p3, p2, p1
-        uvs = [(0.01, 0.01), (0.99, 0.01), (0.99, 0.99), (0.01, 0.99)] if uv else None
+        uvs = None
+        if uv:
+            uvs = [(0.01, 0.01), (0.99, 0.01), (0.99, 0.99), (0.01, 0.99)]
+        elif cell_uv:
+            # Corners of the palette cell: lets the star shader draw a
+            # procedural flare inside each cell instead of a flat square.
+            u0 = (cell[0] + 0.03) / 16.0
+            u1 = (cell[0] + 0.97) / 16.0
+            v0 = 1.0 - (cell[1] + 0.97) / 16.0
+            v1 = 1.0 - (cell[1] + 0.03) / 16.0
+            uvs = [(u0, v0), (u1, v0), (u1, v1), (u0, v1)]
         a = self.vert(p0); b2 = self.vert(p1); c2 = self.vert(p2); d = self.vert(p3)
         self.face([a, b2, c2, d], cell, uvs)
         # Double-sided: the star dome is viewed from the inside and culling is on.
@@ -452,7 +531,7 @@ def _build_object(model, mats):
     if len(face_uvs) != len(model.cells):
         face_uvs = [None] * len(model.cells)
     for poly, cell, fuvs in zip(mesh.polygons, model.cells, face_uvs):
-        poly.use_smooth = False
+        poly.use_smooth = model.smooth
         cu = ((cell[0] + 0.5) / 16.0, 1.0 - (cell[1] + 0.5) / 16.0)
         rgba = cell_color(cell[0], cell[1]) + (1.0,)
         for k, li in enumerate(poly.loop_indices):
@@ -1271,6 +1350,13 @@ def asteroid_01():
         a = math.pi * 0.5 * k + 0.7
         m.sphere((math.cos(a) * 0.86, math.sin(a) * 0.7, 0.30),
                  0.22, 5, 3, (4, 9), noise=0.2, seed=k + 2)
+    # Bright cyan crystal outcroppings, the readable "ore" highlight of the rock.
+    for k in range(3):
+        a = 2 * math.pi * k / 3 + 0.25
+        m.crystal((math.cos(a) * 0.70, math.sin(a) * 0.66, 0.64),
+                  0.14, 0.52, 5, (0, 14), rot=(0.35, 0.2, a))
+        m.crystal((math.cos(a) * 0.78, math.sin(a) * 0.58, -0.42),
+                  0.08, 0.30, 4, (0, 14), rot=(-0.4, 0.1, a + 0.4))
     return m
 
 
@@ -1282,6 +1368,11 @@ def asteroid_02():
         a = 2 * math.pi / 3 * k
         m.sphere((math.cos(a) * 0.75, 0.15, math.sin(a) * 0.55), 0.26, 5, 3,
                  (5, 9), noise=0.18, seed=8 + k)
+    for k in range(4):
+        a = 2 * math.pi * k / 4 + 0.9
+        m.crystal((math.cos(a) * 0.70, math.sin(a) * 0.68, 0.48),
+                  0.11 + 0.03 * (k % 2), 0.46 + 0.14 * (k % 3), 4, (0, 14),
+                  rot=(0.45 * math.cos(a), 0.45 * math.sin(a), a))
     return m
 
 
@@ -1289,11 +1380,13 @@ def asteroid_03():
     m = Model("asteroid_03")
     m.sphere((0, 0, 0), 1.0, 10, 6, (3, 9), noise=0.26, seed=9.1, jitter=0.07,
              cells={"top": (5, 9), "side": (2, 9), "bottom": (1, 9)})
-    # Crystal vein facets
-    for k in range(5):
-        a = math.pi * 0.4 * k + 0.4
+    # Emissive crystal vein facets.
+    for k in range(6):
+        a = math.pi * 0.36 * k + 0.4
         m.crystal((math.cos(a) * 0.72, math.sin(a) * 0.70, 0.55),
-                  0.10, 0.55, 4, (7, 9), rot=(0.3, 0.0, a))
+                  0.11, 0.58, 4, (0, 14), rot=(0.3, 0.0, a))
+        m.crystal((math.cos(a) * 0.62, math.sin(a) * 0.58, -0.48),
+                  0.07, 0.30, 4, (0, 14), rot=(-0.35, 0.2, a))
     return m
 
 
@@ -1357,6 +1450,10 @@ def asteroid_hollow():
         r = 1.0 + 0.36 * (0.7 + 0.3 * math.sin(k * 2.3))
         m.sphere((math.cos(a) * r, math.sin(a) * r, 0.1 * math.sin(k)),
                  0.14 + 0.05 * (k % 3), 5, 3, (5, 9), noise=0.25, seed=k + 11)
+    for k in range(5):
+        a = 2 * math.pi * k / 5 + 0.35
+        m.crystal((math.cos(a) * 1.18, math.sin(a) * 1.18, 0.30),
+                  0.10, 0.52, 4, (0, 14), rot=(0.3, 0.2, a))
     return m
 
 
@@ -1450,6 +1547,95 @@ def ring_gate():
         a = math.pi * 0.25 * k
         m.box((math.cos(a) * 8.1, math.sin(a) * 8.1, 0.0), (0.9, 0.22, 0.10), (6, 14),
               rot=(0, 0, a))
+    return m
+
+
+# ---------------------------------------------------------------------------
+# Hangar bay: a circular panoramic dock around the previewed ship.
+# Only visible in the menu; the battle disables both components.
+# ---------------------------------------------------------------------------
+def hangar_bay():
+    m = Model("hangar_bay")
+    floor_z = -3.6
+    # Compact launch deck under the ship, not a solid room floor. The open
+    # lattice around it keeps the nebula and planet visible below the frame.
+    m.cylinder((0, 0, floor_z), 10.0, 10.0, 0.8, 28, (2, 9), axis="Z", cap_cell=(2, 9))
+    m.torus((0, 0, floor_z + 0.45), 9.8, 0.18, 36, 4, (4, 9), axis="Z")
+    m.torus((0, 0, floor_z + 0.46), 7.0, 0.12, 30, 4, (1, 9), axis="Z")
+    m.torus((0, 0, floor_z + 0.62), 4.0, 0.10, 28, 4, (4, 9), axis="Z")
+    m.torus((0, 0, floor_z + 0.40), 24.5, 0.50, 40, 5, (2, 9), axis="Z")
+    for k in range(4):
+        a = math.pi * 0.5 * k + math.pi / 4
+        m.beam((math.cos(a) * 10.0, math.sin(a) * 10.0, floor_z + 0.40),
+               (math.cos(a) * 24.5, math.sin(a) * 24.5, floor_z + 0.40), 0.45, 5, (2, 9))
+
+    # Ten structural pillars with vertical cyan light strips. The bays between
+    # them stay open so the nebula and giant planet read through the hangar.
+    n = 10
+    radius = 24.5
+    for k in range(n):
+        a = 2 * math.pi * k / n
+        x, y = math.cos(a) * radius, math.sin(a) * radius
+        m.box((x, y, 5.2), (1.8, 3.0, 17.6), (2, 9), rot=(0, 0, a),
+              cells={"top": (4, 9), "bottom": (1, 9)})
+        ix, iy = math.cos(a) * (radius - 1.65), math.sin(a) * (radius - 1.65)
+        m.box((ix, iy, 4.3), (0.14, 0.32, 7.2), (4, 9), rot=(0, 0, a))
+        m.box((ix, iy, 10.5), (0.20, 0.45, 0.55), (0, 14), rot=(0, 0, a))
+        m.box((ix, iy, -2.0), (0.40, 1.1, 0.55), (4, 9), rot=(0, 0, a))
+
+        # Segmented window header / sill between neighbouring pillars.
+        am = a + math.pi / n
+        px, py = math.cos(am) * 25.0, math.sin(am) * 25.0
+        span = 2 * radius * math.sin(math.pi / n) - 2.1
+        m.box((px, py, 13.1), (1.2, span, 1.0), (1, 9), rot=(0, 0, am))
+        m.box((px, py, -1.8), (1.0, span, 1.1), (2, 9), rot=(0, 0, am))
+        bx, by = math.cos(am) * (radius - 1.0), math.sin(am) * (radius - 1.0)
+        m.box((bx, by, 12.45), (0.22, span - 1.0, 0.24), (4, 9), rot=(0, 0, am))
+
+        # Ceiling spoke.
+        m.beam((math.cos(a) * 19.0, math.sin(a) * 19.0, 14.0),
+               (math.cos(a) * 24.0, math.sin(a) * 24.0, 14.0), 0.30, 4, (2, 9))
+
+    # Ceiling ring and central light hub.
+    m.torus((0, 0, 14.0), 24.6, 1.0, 40, 6, (2, 9), axis="Z")
+    m.torus((0, 0, 13.2), 20.0, 0.28, 36, 4, (4, 9), axis="Z")
+    m.cylinder((0, 0, 15.2), 4.6, 5.4, 1.6, 20, (1, 9), axis="Z", cap_cell=(4, 9))
+    m.torus((0, 0, 14.4), 4.8, 0.22, 24, 4, (4, 9), axis="Z")
+    m.sphere((0, 0, 15.9), 1.1, 8, 4, (0, 14))
+
+    # Outer catwalk with railing, visible behind the camera orbit.
+    m.torus((0, 0, 0.2), 21.4, 0.40, 40, 5, (0, 9), axis="Z")
+    m.torus((0, 0, 1.6), 21.4, 0.12, 40, 4, (4, 9), axis="Z")
+    for k in range(20):
+        a = 2 * math.pi * k / 20
+        m.box((math.cos(a) * 21.4, math.sin(a) * 21.4, 1.1), (0.16, 0.16, 1.4), (4, 9),
+              rot=(0, 0, a))
+
+    return m
+
+
+def hangar_holo():
+    m = Model("hangar_holo")
+    z = -2.92
+    # Holographic launch pad on the deck.
+    # Dark glass deck with cyan light lines; only the small centre disc glows.
+    m.cylinder((0, 0, z), 7.6, 7.6, 0.22, 36, (2, 9), axis="Z", cap_cell=(2, 9))
+    m.cylinder((0, 0, z + 0.08), 5.8, 5.8, 0.28, 36, (6, 8), axis="Z", cap_cell=(1, 9))
+    m.cylinder((0, 0, z + 0.14), 3.4, 3.4, 0.32, 28, (6, 8), axis="Z", cap_cell=(0, 14))
+    for r in (3.7, 5.2, 6.6, 7.6):
+        m.torus((0, 0, z + 0.30), r, 0.050, 36, 4, (0, 14), axis="Z")
+    for k in range(16):
+        a = 2 * math.pi * k / 16
+        m.box((math.cos(a) * 5.5, math.sin(a) * 5.5, z + 0.30),
+              (0.06, 3.4, 0.035), (6, 8), rot=(0, 0, a))
+    # Four short vertical light columns.
+    for k in range(4):
+        a = 2 * math.pi * k / 4 + math.pi / 4
+        m.cylinder((math.cos(a) * 7.2, math.sin(a) * 7.2, z + 1.2),
+                   0.05, 0.05, 2.4, 5, (0, 14), axis="Z")
+    # A faint horizontal halo ring around the hull.
+    m.torus((0, 0, 0.45), 4.3, 0.06, 28, 4, (0, 14), axis="Z")
+    m.torus((0, 0, 0.45), 5.1, 0.035, 28, 4, (6, 8), axis="Z")
     return m
 
 
@@ -1778,10 +1964,10 @@ def vfx_ring():
 def engine_trail():
     m = Model("engine_trail")
     m.loft([
-        (2.25, 0.34, 0.34, 0.0),
-        (0.6, 0.18, 0.18, 0.0),
-        (-1.4, 0.06, 0.06, 0.0),
-        (-2.25, 0.012, 0.012, 0.0),
+        (3.00, 0.40, 0.40, 0.0),
+        (1.10, 0.22, 0.22, 0.0),
+        (-1.30, 0.075, 0.075, 0.0),
+        (-3.00, 0.014, 0.014, 0.0),
     ], (6, 14), cells={"side": (6, 14)},
         cap_cells={"front": (6, 14), "back": (6, 14)})
     return m
@@ -1806,10 +1992,12 @@ def star_dome():
         up = Vector((0, 0, 1)) if abs(p.normalized().z) < 0.94 else Vector((1, 0, 0))
         tangent = up.cross(p).normalized()
         bitangent = p.normalized().cross(tangent).normalized()
-        m.billboard(p, tangent, bitangent, size, cell, inward=-p)
+        m.billboard(p, tangent, bitangent, size, cell, inward=-p, cell_uv=True)
         if flare:
-            m.billboard(p, tangent, bitangent, size * 1.9, cell, inward=-p, size2=size * 0.30)
-            m.billboard(p, tangent, bitangent, size * 0.30, cell, inward=-p, size2=size * 1.9)
+            m.billboard(p, tangent, bitangent, size * 1.9, cell, inward=-p, size2=size * 0.30,
+                        cell_uv=True)
+            m.billboard(p, tangent, bitangent, size * 0.30, cell, inward=-p, size2=size * 1.9,
+                        cell_uv=True)
 
     def pick_cell():
         r = rnd()
@@ -1864,48 +2052,54 @@ def star_dome():
 
 
 def sky_planets():
-    """Distant ringed gas giant, ice world, red world and moons (opaque palette material)."""
+    """Smooth distant ice/red worlds, their rings and the giant's moons."""
     m = Model("sky_planets")
-    # --- Ringed gas giant ---
-    # Desired game position (-200, 140, -620); Blender is (x, -z, y).
-    C = Vector((-200.0, 620.0, 140.0))
-    R = 62.0
-    m.sphere(C, R, 20, 11, (0, 9), noise=0.0,
-             cells={"top": (4, 9), "side": (0, 9), "bottom": (1, 9)})
-    # Latitudinal cloud bands.
-    for dz, major, minor, cell in (
-        (24.0, 57.0, 2.2, (5, 9)),
-        (10.0, 61.2, 2.4, (4, 9)),
-        (-8.0, 61.5, 1.8, (1, 9)),
-        (-27.0, 55.8, 2.2, (0, 9)),
-    ):
-        m.torus((C.x, C.y, C.z + dz), major, minor, 32, 5, cell, axis="Z")
-    # Ring system (flat annulus, tilted).
-    m.annulus(C + Vector((0, 0, 0)), 80.0, 136.0, 3.0, 64, (4, 9),
-              rot=(0.46, 0.10, 0.22))
-    m.annulus(C + Vector((0, 0, 0)), 66.0, 74.0, 1.8, 48, (3, 14),
-              rot=(0.46, 0.10, 0.22))
-    m.annulus(C + Vector((0, 0, 0)), 144.0, 151.0, 1.4, 64, (1, 9),
-              rot=(0.46, 0.10, 0.22))
-    # Moons.
-    m.sphere((C.x + 108, C.y + 48, C.z + 26), 11.0, 8, 5, (5, 9),
-             noise=0.12, seed=4.0, cells={"top": (4, 9), "side": (5, 9), "bottom": (2, 9)})
-    m.sphere((C.x + 132, C.y - 66, C.z - 18), 5.5, 7, 4, (1, 9), noise=0.16, seed=9.0)
-
-    # --- Ice world ---
-    # Game (470, -70, -430).
+    C = Vector((200.0, 620.0, 100.0))
     I = Vector((470.0, 430.0, -70.0))
-    m.sphere(I, 38.0, 14, 8, (5, 9), noise=0.04, seed=2.3,
-             cells={"top": (0, 9), "side": (5, 9), "bottom": (1, 9)})
-    m.annulus(I, 48.0, 56.0, 1.8, 40, (7, 14), rot=(0.25, 0.0, -0.18))
-    m.torus((I.x, I.y, I.z + 7), 37.0, 1.3, 24, 4, (6, 14), axis="Z")
-
-    # --- Red desert world ---
-    # Game (120, 250, 560).
     D = Vector((120.0, -560.0, 250.0))
-    m.sphere(D, 30.0, 12, 7, (2, 10), noise=0.03, seed=5.0,
-             cells={"top": (3, 10), "side": (2, 10), "bottom": (0, 10)})
-    m.sphere((D.x - 58, D.y + 26, D.z - 12), 5.0, 6, 4, (4, 9), noise=0.2, seed=7.0)
+
+    # Ice world: high-resolution smooth sphere with subtle latitude bands.
+    m.uv_sphere(I, 55.0, 40, 20, (4, 8), cells_by_row=[
+        (4, 8), (6, 8), (0, 8), (1, 8), (2, 8), (1, 8), (4, 8),
+    ])
+    m.planet_ring(I, 69.0, 81.0, 96, (6, 8), rot=(0.25, 0.0, -0.18))
+
+    # Red desert world.
+    m.uv_sphere(D, 43.0, 36, 18, (2, 10), cells_by_row=[
+        (4, 10), (3, 10), (2, 10), (0, 10), (2, 10), (3, 10), (4, 10),
+    ])
+
+    # Small moons with smooth silhouettes.
+    for pos, r, cell in (
+        ((C.x + 158, C.y + 70, C.z + 38), 16.0, (5, 8)),
+        ((C.x + 196, C.y - 96, C.z - 26), 8.0, (1, 8)),
+        ((D.x - 82, D.y + 38, D.z - 16), 7.0, (4, 9)),
+    ):
+        m.uv_sphere(pos, r, 16, 8, cell)
+    return m
+
+
+def sky_planet_giant():
+    """Smooth textured gas giant (equirectangular UVs; texture: planet_giant.png)."""
+    m = Model("sky_planet_giant")
+    C = Vector((200.0, 620.0, 100.0))
+    m.uv_sphere(C, 92.0, 64, 32, (4, 8), texture=True)
+    return m
+
+
+def sky_planet_rings():
+    """Transparent tilted ring system (texture: planet_rings.png)."""
+    m = Model("sky_planet_rings")
+    C = Vector((200.0, 620.0, 100.0))
+    m.planet_ring(C, 100.0, 230.0, 160, (3, 14),
+                  rot=(0.46, 0.10, 0.22), texture=True)
+    return m
+
+
+def sky_nebula_sphere():
+    """Seamless equirectangular nebula dome (texture: nebula_soft.png)."""
+    m = Model("sky_nebula_sphere")
+    m.uv_sphere((0, 0, 0), 900.0, 64, 32, (5, 14), texture=True)
     return m
 
 
@@ -2002,10 +2196,11 @@ MODELS = [
     dreadnought_hull, dreadnought_gen, dreadnought_turret, dreadnought_reactor,
     asteroid_01, asteroid_02, asteroid_03, asteroid_04, asteroid_05, asteroid_hollow, station_core,
     beacon, ring_gate,
+    hangar_bay, hangar_holo,
     crystal_spire, mining_rig, derelict_hull, jump_gate, monolith, comet_core,
     projectile_laser, projectile_plasma, projectile_kinetic, projectile_railgun,
     projectile_missile, vfx_sphere, vfx_ring, engine_trail, pickup_crystal,
-    star_dome, sky_planets, sky_sun,
+    star_dome, sky_planets, sky_planet_giant, sky_planet_rings, sky_nebula_sphere, sky_sun,
     tier_wings_t2, tier_arms_t3, tier_thrusters_t4, tier_core_t5,
 ]
 

@@ -22,7 +22,7 @@ void main()
     var_texcoord0 = texcoord0;
     // Normalised length BEFORE stretching so the tip fade travels with the
     // stretched plume instead of clamping at the old 4.5-unit end.
-    var_t = clamp((position.z + 2.25) / 4.5, 0.0, 1.0);
+    var_t = clamp((position.z + 3.0) / 6.0, 0.0, 1.0);
     vec3 p = position.xyz * stretch.xyz;
     p.z += stretch.w;
     // Radial falloff stays in pre-stretch XY so boost widens the plume instead

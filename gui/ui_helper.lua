@@ -5,27 +5,30 @@ local M = {}
 M.TEX = "ui"
 M.FONT = "main"
 
-M.C_BG      = vmath.vector4(0.05, 0.08, 0.14, 0.88)
-M.C_BG2     = vmath.vector4(0.03, 0.05, 0.09, 0.94)
-M.C_CARD    = vmath.vector4(0.11, 0.16, 0.24, 0.92)
-M.C_ELEV    = vmath.vector4(0.17, 0.24, 0.35, 0.96)
-M.C_AQUA    = vmath.vector4(0.15, 0.78, 0.85, 1.0)
-M.C_CORAL   = vmath.vector4(0.96, 0.36, 0.48, 1.0)
-M.C_AMBER   = vmath.vector4(0.96, 0.65, 0.14, 1.0)
-M.C_GREEN   = vmath.vector4(0.28, 0.90, 0.55, 1.0)
-M.C_GOLD    = vmath.vector4(0.98, 0.75, 0.20, 1.0)
+-- Arcade cel-shaded sci-fi HUD palette (see the art bible, section 2/5).
+M.C_BG      = vmath.vector4(0.047, 0.078, 0.157, 0.86) -- #0C1428 @ 86%
+M.C_BG2     = vmath.vector4(0.024, 0.039, 0.086, 0.94)
+M.C_CARD    = vmath.vector4(0.075, 0.110, 0.200, 0.92)
+M.C_ELEV    = vmath.vector4(0.120, 0.170, 0.300, 0.96)
+M.C_AQUA    = vmath.vector4(0.114, 0.949, 1.000, 1.0) -- #1DF2FF
+M.C_CORAL   = vmath.vector4(1.000, 0.165, 0.294, 1.0) -- #FF2A4B
+M.C_AMBER   = vmath.vector4(1.000, 0.550, 0.100, 1.0) -- #FF8C1A
+M.C_GREEN   = vmath.vector4(0.200, 0.960, 0.650, 1.0)
+M.C_GOLD    = vmath.vector4(1.000, 0.722, 0.110, 1.0) -- #FFB81C
 M.C_WHITE   = vmath.vector4(1.0, 1.0, 1.0, 1.0)
-M.C_DIM     = vmath.vector4(0.60, 0.68, 0.80, 1.0)
-M.C_DARK    = vmath.vector4(0.30, 0.36, 0.46, 1.0)
-M.C_SHIELD  = vmath.vector4(0.45, 0.80, 1.0, 1.0)
-M.C_ENERGY  = vmath.vector4(0.98, 0.80, 0.30, 1.0)
-M.C_PURPLE  = vmath.vector4(0.72, 0.45, 1.0, 1.0)
+M.C_DIM     = vmath.vector4(0.62, 0.72, 0.86, 1.0)
+M.C_DARK    = vmath.vector4(0.26, 0.31, 0.43, 1.0)
+M.C_SHIELD  = vmath.vector4(0.25, 0.90, 1.00, 1.0)
+M.C_ENERGY  = vmath.vector4(1.00, 0.72, 0.18, 1.0)
+M.C_PURPLE  = vmath.vector4(0.78, 0.42, 1.00, 1.0)
+M.C_HOT     = vmath.vector4(1.00, 0.949, 0.600, 1.0)
 
 M.NAMED = {
     gold = M.C_GOLD, aqua = M.C_AQUA, coral = M.C_CORAL, green = M.C_GREEN,
     amber = M.C_AMBER, white = M.C_WHITE, purple = M.C_PURPLE,
 }
 
+local frame_col = vmath.vector4(0.114, 0.949, 1.0, 0.36)
 function M.box(parent, x, y, w, h, color, sprite)
     local n = gui.new_box_node(vmath.vector3(x, y, 0), vmath.vector3(w, h, 0))
     gui.set_texture(n, M.TEX)
@@ -33,6 +36,25 @@ function M.box(parent, x, y, w, h, color, sprite)
     gui.set_color(n, color or M.C_WHITE)
     if sprite == "panel_rounded" then
         gui.set_slice9(n, vmath.vector4(14, 14, 14, 14))
+        -- Give larger panels a thin sci-fi bezel: cyan on dark surfaces,
+        -- brightened fill on colored buttons (gold PLAY, green claim, ...).
+        if w >= 80 and h >= 34 then
+            local c = color or M.C_WHITE
+            if c.x + c.y + c.z < 1.15 then
+                frame_col.x, frame_col.y, frame_col.z, frame_col.w = M.C_AQUA.x, M.C_AQUA.y, M.C_AQUA.z, 0.36
+            else
+                frame_col.x = math.min(1.0, c.x * 1.15 + 0.08)
+                frame_col.y = math.min(1.0, c.y * 1.15 + 0.08)
+                frame_col.z = math.min(1.0, c.z * 1.15 + 0.08)
+                frame_col.w = 0.62
+            end
+            local frame = gui.new_box_node(vmath.vector3(0, 0, 0.01), vmath.vector3(w, h, 0))
+            gui.set_texture(frame, M.TEX)
+            gui.play_flipbook(frame, "panel_frame")
+            gui.set_slice9(frame, vmath.vector4(12, 12, 12, 12))
+            gui.set_color(frame, frame_col)
+            gui.set_parent(frame, n, false)
+        end
     end
     if parent then gui.set_parent(n, parent, false) end
     return n

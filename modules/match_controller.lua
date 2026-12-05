@@ -290,6 +290,10 @@ function api.random_ship_id(max_order)
     return pool[math.random(1, #pool)]
 end
 
+-- Art-bible team coding: allies are cobalt/white/teal, enemies crimson/graphite.
+local ALLY_SKINS = { 1, 3, 7, 17, 21, 12, 6, 2 }
+local ENEMY_SKINS = { 2, 9, 15, 8, 18, 20, 14, 5 }
+
 --- Spawn `count` bot pilots for a team at the team spawns.
 function api.spawn_pilots(team, count, opts)
     opts = opts or {}
@@ -300,8 +304,10 @@ function api.spawn_pilots(team, count, opts)
         local name, flag = api.pilot_profile()
         local sid = api.random_ship_id(max_order)
         local def = ships_db.get(sid)
-        local skin = (team == 1) and ((i % 3) + 1) or (((i * 5) % 24) + 1)
-        local trail = (team == 1) and 1 or 2
+        local enemy = team ~= 1
+        local pal = enemy and ENEMY_SKINS or ALLY_SKINS
+        local skin = pal[((i - 1) % #pal) + 1]
+        local trail = enemy and 2 or 1
         api.spawn_ship({
             team = team, ship_id = sid, tier = tier, skin = skin, trail = trail,
             name = name, flag = flag, ai = "pilot", respawn = opts.respawn ~= false,
@@ -584,10 +590,15 @@ local function apply_theme(theme_id)
     msg.post("@render:", "clear_color", { color = vmath.vector4(th.clear[1], th.clear[2], th.clear[3], 1) })
     go.set("/star_dome#mesh", "tint", vmath.vector4(th.stars[1], th.stars[2], th.stars[3], th.stars[4]))
     if th.nebula then
-        go.set("/star_dome#nebula", "tint", vmath.vector4(th.nebula[1], th.nebula[2], th.nebula[3], th.nebula_alpha or 0.30))
+        go.set("/star_dome#nebula", "tint", vmath.vector4(th.nebula[1], th.nebula[2], th.nebula[3], th.nebula_alpha or 0.55))
     end
     if th.planet then
         go.set("/star_dome#planets", "tint", vmath.vector4(th.planet[1], th.planet[2], th.planet[3], 1.0))
+        go.set("/star_dome#planet_giant", "tint", vmath.vector4(th.planet[1], th.planet[2], th.planet[3], 1.0))
+        go.set("/star_dome#planet_rings", "tint", vmath.vector4(
+            math.min(1.0, th.planet[1] * 1.08),
+            math.min(1.0, th.planet[2] * 1.08),
+            math.min(1.0, th.planet[3] * 1.08), 0.9))
     end
     local sun = th.sun or { 1.40, 1.25, 0.95 }
     go.set("/star_dome#sun", "tint", vmath.vector4(sun[1], sun[2], sun[3], 1.0))

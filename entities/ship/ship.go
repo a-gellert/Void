@@ -208,7 +208,7 @@ embedded_components {
   "}\n"
   ""
   position {
-    z: 4.5
+    z: 5.4
   }
 }
 embedded_components {
