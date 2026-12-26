@@ -13,12 +13,18 @@ uniform fs_uniforms
 {
     mediump vec4 tint;
     mediump vec4 skin_offset;
+    mediump vec4 body;     // rgb — цвет планеты из темы, w — насколько он перекрывает текстуру
 };
 
 void main()
 {
     vec2 uv = vec2(var_texcoord0.x + skin_offset.x, var_texcoord0.y - skin_offset.y);
     vec4 base = texture(tex0, uv);
+
+    // One texture serves every arena: its light and dark bands are kept, the colour comes from the theme.
+    float lum = dot(base.rgb, vec3(0.30, 0.55, 0.15));
+    vec3 bands = mix(body.rgb * body.rgb * 0.55, body.rgb * 1.25 + vec3(0.10), smoothstep(0.12, 0.72, lum));
+    base.rgb = mix(base.rgb, bands, body.w);
 
     vec3 n = normalize(var_normal);
     vec3 l = normalize(var_light.xyz);

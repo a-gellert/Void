@@ -7,6 +7,12 @@ embedded_components {
   id: "nebula"
   type: "model"
   data: "mesh: \"/assets/models/sky_nebula_sphere.gltf\"\nname: \"nebula\"\nmaterials {\n  name: \"default\"\n  material: \"/assets/materials/space_nebula.material\"\n  textures {\n    sampler: \"tex0\"\n    texture: \"/assets/textures/nebula_soft.png\"\n  }\n}\n"
+  rotation {
+    x: 0.70710677
+    y: 0.0
+    z: 0.0
+    w: 0.70710677
+  }
 }
 embedded_components {
   id: "planets"
@@ -27,4 +33,19 @@ embedded_components {
   id: "sun"
   type: "model"
   data: "mesh: \"/assets/models/sky_sun.gltf\"\nname: \"sun\"\nmaterials {\n  name: \"default\"\n  material: \"/assets/materials/space_emissive.material\"\n  textures {\n    sampler: \"tex0\"\n    texture: \"/assets/textures/palette_256.png\"\n  }\n}\n"
+}
+embedded_components {
+  id: "shards"
+  type: "model"
+  data: "mesh: \"/assets/models/sky_shards.gltf\"\nname: \"shards\"\nmaterials {\n  name: \"default\"\n  material: \"/assets/materials/space_rock.material\"\n  textures {\n    sampler: \"tex0\"\n    texture: \"/assets/textures/palette_256.png\"\n  }\n}\n"
+}
+embedded_components {
+  id: "galaxy"
+  type: "model"
+  data: "mesh: \"/assets/models/sky_galaxy.gltf\"\nname: \"galaxy\"\nmaterials {\n  name: \"default\"\n  material: \"/assets/materials/space_sky_vortex.material\"\n}\n"
+}
+embedded_components {
+  id: "star"
+  type: "model"
+  data: "mesh: \"/assets/models/sky_star.gltf\"\nname: \"star\"\nmaterials {\n  name: \"default\"\n  material: \"/assets/materials/space_sky_vortex.material\"\n}\n"
 }

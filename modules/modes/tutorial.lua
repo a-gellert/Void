@@ -61,7 +61,7 @@ end
 function M.setup(match, api)
     match.stage = 0
     match.intro_timer = INTRO_TIME
-    api.build_environment({ keepout = INTRO_PATH, keep_r = 30, no_hollow = true })
+    api.build_environment({ keepout = INTRO_PATH, keep_r = 30, no_hollow = true, no_scatter = true })
     match.cfg.player_pos = vmath.vector3(0, 8, 175)
     match.cfg.player_fwd = vmath.vector3(0, 0, -1)
     api.spawn_player()

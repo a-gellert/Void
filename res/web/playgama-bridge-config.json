@@ -1,36 +1,110 @@
 {
-    "$schema": "https://bridge.playgama.com/v2/stable/schema.json",
-    "device": {
-        "useBuiltInOrientationPopup": true,
-        "supportedOrientations": ["landscape"]
+  "$schema": "https://bridge.playgama.com/v2/stable/schema.json",
+  "device": {
+    "useBuiltInOrientationPopup": false,
+    "supportedOrientations": [
+      "landscape"
+    ]
+  },
+  "platforms": {
+    "yandex": {
+      "useSignedData": false,
+      "sendAnalyticsEvents": true
     },
-    "platforms": {
-        "yandex": {
-            "useSignedData": false,
-            "sendAnalyticsEvents": true
-        },
-        "crazy_games": {
-            "isSandbox": false,
-            "useUserToken": false
-        },
-        "vk": {
-            "sendAnalyticsEvents": true
-        },
-        "game_distribution": {
-            "gameId": ""
-        },
-        "poki": {}
+    "crazy_games": {
+      "isSandbox": false,
+      "useUserToken": false
     },
-    "advertisement": {
-        "banner": {},
-        "interstitial": {
-            "preloadOnStart": true
-        },
-        "rewarded": {
-            "preloadOnStart": true
-        },
-        "useBuiltInErrorPopup": false
+    "vk": {
+      "sendAnalyticsEvents": true
     },
-    "leaderboards": [],
-    "sendAnalyticsEvents": true
+    "game_distribution": {
+      "gameId": ""
+    },
+    "poki": {}
+  },
+  "advertisement": {
+    "banner": {},
+    "interstitial": {
+      "preloadOnStart": true
+    },
+    "rewarded": {
+      "preloadOnStart": true
+    },
+    "useBuiltInErrorPopup": false
+  },
+  "leaderboards": [
+    {
+      "id": "league_1",
+      "isMain": true,
+      "yandex": "league_1"
+    },
+    {
+      "id": "league_2",
+      "isMain": false,
+      "yandex": "league_2"
+    },
+    {
+      "id": "league_3",
+      "isMain": false,
+      "yandex": "league_3"
+    },
+    {
+      "id": "league_4",
+      "isMain": false,
+      "yandex": "league_4"
+    }
+  ],
+  "sendAnalyticsEvents": true,
+  "payments": [
+    {
+      "id": "skin_prism",
+      "yandex": {
+        "id": "skin_prism"
+      }
+    },
+    {
+      "id": "skin_magma",
+      "yandex": {
+        "id": "skin_magma"
+      }
+    },
+    {
+      "id": "skin_aurora",
+      "yandex": {
+        "id": "skin_aurora"
+      }
+    },
+    {
+      "id": "skin_gold",
+      "yandex": {
+        "id": "skin_gold"
+      }
+    },
+    {
+      "id": "trail_rainbow",
+      "yandex": {
+        "id": "trail_rainbow"
+      }
+    },
+    {
+      "id": "trail_inferno",
+      "yandex": {
+        "id": "trail_inferno"
+      }
+    },
+    {
+      "id": "trail_pulse",
+      "yandex": {
+        "id": "trail_pulse"
+      }
+    },
+    {
+      "id": "style_pack",
+      "yandex": {
+        "id": "style_pack"
+      }
+    }
+  ],
+  "disableLoadingLogo": true
 }

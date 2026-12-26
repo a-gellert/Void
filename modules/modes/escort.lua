@@ -1,5 +1,6 @@
 -- Escort: a slow freighter follows the layout path; pirates attack in waves.
 local math3d = require("modules.math3d")
+local arena_layout = require("modules.arena_layout")
 local flight_physics = require("modules.flight_physics")
 local audio = require("modules.audio")
 
@@ -7,17 +8,7 @@ local M = {}
 
 function M.setup(match, api)
     local path = match.layout.escort_path
-    local keep = {}
-    for _, p in ipairs(path) do keep[#keep + 1] = p end
-    -- Interpolate extra keepout points so no asteroid sits on the route.
-    for i = 1, #path - 1 do
-        local a, b = path[i], path[i + 1]
-        for k = 1, 6 do
-            local t = k / 7
-            keep[#keep + 1] = { a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t, a[3] + (b[3] - a[3]) * t }
-        end
-    end
-    api.build_environment({ keepout = keep, keep_r = 30 })
+    api.build_environment({ keepout = arena_layout.route_keep(path, 30), keep_r = 30 })
 
     match.path = {}
     local total = 0

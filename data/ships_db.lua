@@ -152,6 +152,15 @@ local skin_colors = {
     { 0.00, 0.67, 0.76 }, { 0.75, 0.21, 0.05 }, { 0.15, 0.65, 0.60 }, { 0.98, 0.55, 0.00 },
     { 0.22, 0.29, 0.67 }, { 0.33, 0.55, 0.18 }, { 0.99, 0.85, 0.21 }, { 0.73, 0.41, 0.78 },
 }
+-- Neon accent of every skin (4th palette cell), used by the HUD paint.
+local skin_accents = {
+    { 0.11, 0.95, 1.00 }, { 1.00, 0.16, 0.29 }, { 0.39, 1.00, 0.85 }, { 1.00, 0.94, 0.60 },
+    { 0.92, 0.50, 0.99 }, { 0.41, 0.94, 0.68 }, { 0.15, 0.78, 0.85 }, { 1.00, 0.16, 0.29 },
+    { 1.00, 0.50, 0.67 }, { 0.00, 0.90, 1.00 }, { 1.00, 0.72, 0.01 }, { 0.22, 0.74, 0.97 },
+    { 0.78, 1.00, 0.00 }, { 0.49, 0.30, 1.00 }, { 1.00, 0.25, 0.51 }, { 1.00, 0.67, 0.25 },
+    { 0.09, 1.00, 1.00 }, { 1.00, 0.43, 0.25 }, { 0.65, 1.00, 0.92 }, { 1.00, 0.67, 0.00 },
+    { 0.33, 0.43, 1.00 }, { 0.70, 1.00, 0.35 }, { 1.00, 1.00, 0.00 }, { 0.88, 0.25, 0.98 },
+}
 for i = 0, 23 do
     local col = (i % 4) * 4
     local row = math.floor(i / 4)
@@ -160,10 +169,29 @@ for i = 0, 23 do
         u_offset = col / 16.0,
         v_offset = row / 16.0,
         preview = skin_colors[i + 1],
+        accent = skin_accents[i + 1],
     }
 end
 
 -- 12 engine trail colors
+M.FREE_SKINS = 24
+-- Premium finishes (data/shop_db.lua): `fx` picks an animated paint in space_palette.fp,
+-- the base palette cell stays readable under it.
+local premium = {
+    { fx = 1, base = 7, preview = { 0.86, 0.62, 1.00 }, accent = { 1.00, 0.45, 0.95 } },  -- prism
+    { fx = 2, base = 8, preview = { 0.95, 0.30, 0.08 }, accent = { 1.00, 0.62, 0.12 } },  -- magma
+    { fx = 3, base = 12, preview = { 0.20, 0.85, 0.72 }, accent = { 0.35, 1.00, 0.80 } }, -- aurora
+    { fx = 4, base = 4, preview = { 1.00, 0.80, 0.28 }, accent = { 1.00, 0.95, 0.62 } },  -- gold
+}
+for i, p in ipairs(premium) do
+    local b = M.SKINS[p.base]
+    M.SKINS[M.FREE_SKINS + i] = {
+        id = M.FREE_SKINS + i, u_offset = b.u_offset, v_offset = b.v_offset,
+        preview = p.preview, accent = p.accent, fx = p.fx,
+    }
+end
+
+M.FREE_TRAILS = 12
 M.TRAILS = {
     { id = 1, color = { 0.00, 0.90, 1.00 } },
     { id = 2, color = { 1.00, 0.35, 0.15 } },
@@ -177,6 +205,10 @@ M.TRAILS = {
     { id = 10, color = { 1.00, 0.15, 0.45 } },
     { id = 11, color = { 0.00, 1.00, 0.85 } },
     { id = 12, color = { 1.00, 0.55, 0.00 } },
+    -- Premium (data/shop_db.lua): pool_manager animates `color` by `fx`.
+    { id = 13, color = { 1.00, 0.35, 0.75 }, fx = "rainbow" },
+    { id = 14, color = { 1.00, 0.30, 0.05 }, color2 = { 1.00, 0.95, 0.40 }, fx = "flame" },
+    { id = 15, color = { 0.45, 0.60, 1.00 }, color2 = { 0.90, 1.00, 1.00 }, fx = "pulse" },
 }
 
 function M.get(ship_id)

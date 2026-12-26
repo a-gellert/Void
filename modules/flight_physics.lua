@@ -6,6 +6,7 @@
 --    evasive dash with barrel roll, obstacle push-out + bump events, soft arena shell.
 local math3d = require("modules.math3d")
 local arenas_db = require("data.arenas_db")
+local arena_layout = require("modules.arena_layout")
 local modules_db = require("data.modules_db")
 
 local M = {}
@@ -59,7 +60,7 @@ end
 local function resolve_repulsion(ship, dx, dy, dz, d_sq, min_r)
     if d_sq >= min_r * min_r then return 0 end
     local d = math.sqrt(d_sq)
-    if d < 0.001 then
+    if d < 1e-6 then
         dx, dy, dz, d = 0, 1, 0, 1
     end
     local nx, ny, nz = dx / d, dy / d, dz / d
@@ -164,6 +165,16 @@ local function integrate(ship, strafe_in, bank, dt)
         if obs.kind == "torus" then
             local ox, oy, oz, d_sq = M.torus_closest_offset(ship.pos.x, ship.pos.y, ship.pos.z, obs)
             imp = resolve_repulsion(ship, ox, oy, oz, d_sq, sr + obs.minor_r)
+        elseif obs.kind == "box" then
+            local dx = ship.pos.x - obs.x
+            local dy = ship.pos.y - obs.y
+            local dz = ship.pos.z - obs.z
+            local reach = sr + obs.r
+            imp = 0
+            if dx * dx + dy * dy + dz * dz < reach * reach then
+                local ox, oy, oz, d_sq, depth = arena_layout.box_closest_offset(ship.pos.x, ship.pos.y, ship.pos.z, obs)
+                imp = resolve_repulsion(ship, ox, oy, oz, d_sq, sr + depth)
+            end
         else
             local dx = ship.pos.x - obs.x
             local dy = ship.pos.y - obs.y

@@ -4,6 +4,8 @@ local web = html5 ~= nil
 local muted = false
 local ad_paused = false
 local focus_paused = false
+local host_paused = false -- the portal asked for a pause
+local host_muted = false  -- the portal switched the sound off
 local ambient_wanted = false
 local ambient_started = false
 local interaction_seen = not web
@@ -48,13 +50,17 @@ local master_gain = 1.0
 local target_gain = 1.0
 local duck_timer = 0
 
+function M.is_paused()
+    return ad_paused or focus_paused or host_paused or host_muted
+end
+
 local function desired_gain()
-    if muted or ad_paused or focus_paused then return 0.0 end
+    if muted or M.is_paused() then return 0.0 end
     return 1.0
 end
 
 local function play_ambient()
-    if ambient_started or not ambient_wanted or ad_paused or focus_paused then return end
+    if ambient_started or not ambient_wanted or M.is_paused() then return end
     if not interaction_seen then return end
     ambient_started = true
     sound.play("/audio#ambient", { gain = 0.25 })
@@ -62,8 +68,8 @@ end
 
 local function sync_ambient_pause()
     if ambient_started and sound.pause then
-        sound.pause("/audio#ambient", ad_paused or focus_paused)
-    elseif ambient_wanted and not ad_paused and not focus_paused then
+        sound.pause("/audio#ambient", M.is_paused())
+    elseif ambient_wanted and not M.is_paused() then
         play_ambient()
     end
 end
@@ -106,6 +112,17 @@ function M.set_focus_paused(paused)
     sync_ambient_pause()
 end
 
+local function set_flag(set)
+    set()
+    target_gain = desired_gain()
+    sync_ambient_pause()
+end
+
+--- Requests of the portal itself. Each reason is separate: closing an ad never turns on
+--- the sound that the portal or the player switched off.
+function M.set_host_paused(on) set_flag(function() host_paused = on and true or false end) end
+function M.set_host_muted(on) set_flag(function() host_muted = on and true or false end) end
+
 local PITCH_JITTER = {
     laser = 0.08,
     kinetic = 0.08,
@@ -116,7 +133,7 @@ local PITCH_JITTER = {
 }
 
 function M.play(name, gain, pitch)
-    if muted or ad_paused or focus_paused then return end
+    if muted or M.is_paused() then return end
     if not interaction_seen then M.on_user_interaction() end
     local now = socket.gettime()
     local cd = COOLDOWNS[name]

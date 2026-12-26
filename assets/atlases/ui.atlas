@@ -82,6 +82,120 @@ images {
 images {
   image: "/assets/ui/speed_lines.png"
 }
+images {
+  image: "/assets/ui/hud_plate.png"
+}
+images {
+  image: "/assets/ui/hud_plate_line.png"
+}
+images {
+  image: "/assets/ui/hud_seg.png"
+}
+images {
+  image: "/assets/ui/hud_seg_bg.png"
+}
+images {
+  image: "/assets/ui/btn_light.png"
+}
+images {
+  image: "/assets/ui/rim_light.png"
+}
+images {
+  image: "/assets/ui/btn_mid.png"
+}
+images {
+  image: "/assets/ui/rim_mid.png"
+}
+images {
+  image: "/assets/ui/btn_heavy.png"
+}
+images {
+  image: "/assets/ui/rim_heavy.png"
+}
+images {
+  image: "/assets/ui/stick_ring.png"
+}
+images {
+  image: "/assets/ui/stick_cap.png"
+}
+images {
+  image: "/assets/ui/icon_repair.png"
+}
+images {
+  image: "/assets/ui/icon_power.png"
+}
+images {
+  image: "/assets/ui/icon_brake.png"
+}
+images {
+  image: "/assets/ui/icon_gift.png"
+}
+images {
+  image: "/assets/ui/icon_trophy.png"
+}
+images {
+  image: "/assets/ui/icon_ad.png"
+}
+images {
+  image: "/assets/ui/icon_cart.png"
+}
+images {
+  image: "/assets/ui/icon_upgrade.png"
+}
+images {
+  image: "/assets/ui/mod_microwarp.png"
+}
+images {
+  image: "/assets/ui/mod_emp.png"
+}
+images {
+  image: "/assets/ui/mod_cloak.png"
+}
+images {
+  image: "/assets/ui/mod_overdrive.png"
+}
+images {
+  image: "/assets/ui/mod_swarm.png"
+}
+images {
+  image: "/assets/ui/mod_nanorepair.png"
+}
+images {
+  image: "/assets/ui/mod_energydome.png"
+}
+images {
+  image: "/assets/ui/mod_repairdrone.png"
+}
+images {
+  image: "/assets/ui/mod_pulse.png"
+}
+images {
+  image: "/assets/ui/ship_wasp.png"
+}
+images {
+  image: "/assets/ui/ship_falcon.png"
+}
+images {
+  image: "/assets/ui/ship_bastion.png"
+}
+images {
+  image: "/assets/ui/ship_phantom.png"
+}
+images {
+  image: "/assets/ui/ship_raptor.png"
+}
+images {
+  image: "/assets/ui/ship_aegis.png"
+}
+images {
+  image: "/assets/ui/icon_guns.png"
+}
+images {
+  image: "/assets/ui/icon_streak.png"
+}
+images {
+  image: "/assets/ui/icon_check.png"
+}
 margin: 2
 extrude_borders: 2
 inner_padding: 0

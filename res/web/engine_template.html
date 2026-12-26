@@ -11,7 +11,7 @@
                 position: fixed;
                 margin: 0;
                 padding: 0;
-                background-color: #060910;
+                background-color: #070b1a;
                 color: #ffffff;
                 font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
                 overflow: hidden;
@@ -26,6 +26,18 @@
                 justify-content: center;
                 overflow: hidden;
             }
+
+            #loader {
+                position: absolute; inset: 0; z-index: 5; display: flex; flex-direction: column;
+                align-items: center; justify-content: center; gap: 26px; transition: opacity .4s;
+                background: radial-gradient(circle at 50% 45%, #1c2c66 0%, #0c1230 48%, #05070f 100%);
+            }
+            #loader.off { opacity: 0; pointer-events: none; }
+            #loader b { font: 900 clamp(30px, 9vmin, 76px)/1 system-ui, sans-serif; letter-spacing: .06em; color: #ffb81c; text-shadow: 0 4px 0 #5b2b08, 0 0 34px rgba(29, 242, 255, .45); }
+            #bar { width: min(58vmin, 380px); height: 16px; transform: skewX(-20deg); background: #0a1024; border: 2px solid #1df2ff; padding: 2px; }
+            #fill { width: 4%; height: 100%; background: repeating-linear-gradient(90deg, #1df2ff 0 16px, #0a1024 16px 19px); transition: width .25s; }
+            #note { display: none; max-width: 80vmin; text-align: center; font: 700 18px/1.4 system-ui, sans-serif; }
+            #retry { display: none; padding: 14px 34px; border: 0; background: #ffb81c; color: #10172e; font: 800 18px system-ui, sans-serif; clip-path: polygon(12px 0, 100% 0, 100% calc(100% - 12px), calc(100% - 12px) 100%, 0 100%, 0 12px); }
 
             #canvas {
                 outline: none;
@@ -60,98 +72,109 @@
                 <h1>Running from local file ⚠️</h1>
                 <p>To test HTML5 builds, host them on a web server or upload to a web portal.</p>
             </div>
-            <div id="webgl-not-supported" style="display: none; margin: 3em; text-align: center;">
-                <h1>WebGL not supported ⚠️</h1>
-                <p>WebGL is not supported by your browser.</p>
-            </div>
             <div id="canvas-container" class="canvas-app-canvas-container">
                 <canvas id="canvas" class="canvas-app-canvas" tabindex="1" width="{{display.width}}" height="{{display.height}}"></canvas>
             </div>
+            <div id="loader">
+                <b>VOID CLASH</b>
+                <div id="bar"><div id="fill"></div></div>
+                <div id="note"></div>
+                <button id="retry" type="button"></button>
+            </div>
         </div>
 
+        <script type="text/javascript">
+            // The loader stays until the first playable frame (main.script calls voidReady).
+            var voidText = (function () {
+                var t = {
+                    en: ['The game did not load. Check your connection and try again.', 'TRY AGAIN', 'This browser has no WebGL support. Open the game in another one.'],
+                    ru: ['Игра не загрузилась. Проверь интернет и попробуй ещё раз.', 'ПОВТОРИТЬ', 'Этот браузер не поддерживает WebGL. Открой игру в другом.'],
+                    pt: ['O jogo não carregou. Verifique a conexão e tente de novo.', 'TENTAR DE NOVO', 'Este navegador não tem WebGL. Abra o jogo em outro.'],
+                    tr: ['Oyun yüklenmedi. Bağlantını kontrol edip tekrar dene.', 'TEKRAR DENE', 'Bu tarayıcı WebGL desteklemiyor. Oyunu başka bir tarayıcıda aç.']
+                };
+                var l = (new URLSearchParams(location.search).get('lang') || navigator.language || 'en').slice(0, 2).toLowerCase();
+                if (/^(be|uk|kk|uz|ky|tg|hy|az)$/.test(l)) l = 'ru';
+                return t[l] || t.en;
+            })();
+            var voidMoved = Date.now(), voidLast = -1, voidSuspect = false;
+            function voidProgress(p) { if (p !== voidLast) { voidLast = p; voidMoved = Date.now(); } var f = document.getElementById('fill'); if (f) f.style.width = Math.max(4, Math.min(100, p)) + '%'; }
+            function voidReady() {
+                var l = document.getElementById('loader');
+                if (!l) return;
+                l.className = 'off';
+                setTimeout(function () { if (l.parentNode) l.parentNode.removeChild(l); }, 500);
+            }
+            function voidFail(i) {
+                var n = document.getElementById('note'), b = document.getElementById('retry');
+                if (!n) return;
+                document.getElementById('bar').style.display = 'none';
+                n.textContent = voidText[i]; n.style.display = 'block';
+                if (i === 0) { b.textContent = voidText[1]; b.style.display = 'block'; b.onclick = function () { location.reload(); }; }
+            }
+            // The engine loader reports a file it could not get only as an uncaught error. An error and then
+            // 4 s without progress, or 45 s without progress at all: offer to start over. A slow download that
+            // comes back to life still opens the game.
+            window.addEventListener('error', function () { voidSuspect = true; });
+            window.addEventListener('unhandledrejection', function () { voidSuspect = true; });
+            var voidWatch = setInterval(function () {
+                if (!document.getElementById('loader')) { clearInterval(voidWatch); return; }
+                if (document.hidden) { voidMoved = Date.now(); return; }
+                if (Date.now() - voidMoved > (voidSuspect ? 4000 : 45000)) { clearInterval(voidWatch); voidFail(0); }
+            }, 1000);
+            document.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+            // Phones report 3-4 pixels per point: the fight costs twice as much for no visible gain.
+            (function () {
+                var real = window.devicePixelRatio || 1;
+                if (real > 2) try { Object.defineProperty(window, 'devicePixelRatio', { get: function () { return 2; }, configurable: true }); } catch (e) {}
+            })();
+        </script>
         <script type="text/javascript" src="cpp_helper.js"></script>
         <script id="engine-loader" type="text/javascript" src="dmloader.js"></script>
         <script id="engine-setup" type="text/javascript"></script>
+        <script type="text/javascript">
+            ProgressView = {
+                addProgress: function () {},
+                updateProgress: function (p) { voidProgress(p); },
+                removeProgress: function () { voidProgress(100); }
+            };
+            CUSTOM_PARAMETERS['unsupported_webgl_callback'] = function () { voidFail(2); };
+            CUSTOM_PARAMETERS['start_error'] = function (e) { console.error(e); voidFail(0); };
+        </script>
         <script id="engine-start" type="text/javascript" merge="keep">
-            let bridgeScript = null;
-            let bridgeTimeout = null;
-            let bridgeLoaded = false;
-            
+// Playgama Bridge first, then the engine. The Bridge file is a part of the build (the
+            // bridge-defold extension puts it there): the game does not wait for a foreign server,
+            // and a portal tests exactly the code that was published.
+            var engineStarted = false;
+
             function startEngine() {
-                var runningFromFileWarning = document.getElementById("running-from-file-warning");
-                if (window.location.href.startsWith("file://")) {
-                    runningFromFileWarning.style.display = "block";
-                } else {
-                    EngineLoader.load("canvas", "{{exe-name}}");
-                    if (runningFromFileWarning && runningFromFileWarning.parentNode) {
-                        runningFromFileWarning.parentNode.removeChild(runningFromFileWarning);
-                    }
-                }
+                if (engineStarted) return;
+                engineStarted = true;
+                EngineLoader.load("canvas", "{{exe-name}}");
             }
 
             function initializeBridge() {
-                if (bridgeLoaded) return;
-                bridgeLoaded = true;
-                clearTimeout(bridgeTimeout);
-
-                if (window.bridge) {
-                    bridge.engine = 'defold';
-                    bridge.gameVersion = '{{project.version}}';
-                    bridge.initialize()
-                        .then(() => {
-                            if (window.ProgressUpdater) {
-                                bridge.setGameLoadingProgress(0);
-                                ProgressUpdater.addListener((progress) => {
-                                    bridge.setGameLoadingProgress(progress);
-                                });
-                            }
-                            startEngine();
-                        })
-                        .catch(err => {
-                            console.warn("Bridge initialize warning:", err);
-                            startEngine();
-                        });
-                } else {
+                if (!window.bridge) { voidFail(0); return; }
+                bridge.engine = 'defold';
+                bridge.gameVersion = '{{project.version}}';
+                bridge.initialize().then(function () {
+                    if (typeof ProgressUpdater !== 'undefined') {
+                        bridge.setGameLoadingProgress(0);
+                        ProgressUpdater.addListener(function (p) { bridge.setGameLoadingProgress(p); });
+                    }
                     startEngine();
-                }
+                }).catch(function (e) {
+                    console.error('bridge init failed', e);
+                    voidFail(0);
+                });
             }
 
-            function addLocalBridge() {
-                if (bridgeLoaded) return;
-                clearTimeout(bridgeTimeout);
-
-                if (bridgeScript && bridgeScript.parentNode) {
-                    bridgeScript.onload = null;
-                    bridgeScript.onerror = null;
-                    bridgeScript.parentNode.removeChild(bridgeScript);
-                }
-
-                window.bridge = null;
-                window.playgamaBridge = null;
-
-                const localScript = document.createElement('script');
-                localScript.src = './playgama-bridge.js';
-                localScript.onload = function() {
-                    initializeBridge();
-                };
-                localScript.onerror = function() {
-                    console.warn("Could not load local bridge, starting engine directly");
-                    startEngine();
-                };
-                document.body.appendChild(localScript);
-            }
-
-            bridgeScript = document.createElement('script');
-            bridgeScript.src = 'https://bridge.playgama.com/v2/stable/playgama-bridge.js';
-            bridgeScript.onload = initializeBridge;
-            bridgeScript.onerror = addLocalBridge;
-
-            bridgeTimeout = setTimeout(() => {
-                console.warn('CDN bridge timeout, switching to local bridge');
-                addLocalBridge();
-            }, 1800);
-
-            document.head.appendChild(bridgeScript);
+            (function () {
+                var s = document.createElement('script');
+                s.src = './playgama-bridge.js';
+                s.onload = initializeBridge;
+                s.onerror = function () { voidFail(0); };
+                document.head.appendChild(s);
+            })();
         </script>
     </body>
 </html>

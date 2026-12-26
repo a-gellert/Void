@@ -2194,7 +2194,8 @@ MODELS = [
     ship_wasp, ship_phantom, ship_falcon, ship_raptor, ship_bastion, ship_aegis,
     ship_drone, ship_kamikaze, ship_freighter,
     dreadnought_hull, dreadnought_gen, dreadnought_turret, dreadnought_reactor,
-    asteroid_01, asteroid_02, asteroid_03, asteroid_04, asteroid_05, asteroid_hollow, station_core,
+    asteroid_01, asteroid_02, asteroid_03, asteroid_04, asteroid_05, asteroid_hollow,
+    # station_core and the crate_* models come from tools/gen_props.js (Node, no Blender needed)
     beacon, ring_gate,
     hangar_bay, hangar_holo,
     crystal_spire, mining_rig, derelict_hull, jump_gate, monolith, comet_core,

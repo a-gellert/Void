@@ -34,6 +34,11 @@ function init(self)
     local aspect = math.max(0.1, self.window_w / math.max(1, self.window_h))
     self.proj = vmath.matrix4_perspective(math.rad(65), aspect, 0.5, 1800)
     self.world_opts = { frustum = self.proj * self.view, frustum_planes = render.FRUSTUM_PLANES_ALL }
+    -- Shared clock for animated materials (rock veins, station lights, hull finishes).
+    self.start_time = socket.gettime()
+    self.fx_time = vmath.vector4()
+    self.fx_constants = render.constant_buffer()
+    self.fx_opts = { frustum = self.world_opts.frustum, frustum_planes = render.FRUSTUM_PLANES_ALL, constants = self.fx_constants }
     self.gui_view = vmath.matrix4()
     self.gui_proj = vmath.matrix4_orthographic(0, math.max(1, self.window_w), 0, math.max(1, self.window_h), -1, 1)
     self.last_gui_w = self.window_w
@@ -90,7 +95,10 @@ function update(self)
     render.set_depth_mask(true)
     render.enable_state(graphics.STATE_CULL_FACE)
     render.disable_state(graphics.STATE_BLEND)
-    render.draw(self.predicates.model, world_opts)
+    self.fx_time.x = (socket.gettime() - self.start_time) % 3600
+    self.fx_constants.fx_time = self.fx_time
+    self.fx_opts.frustum = world_opts.frustum
+    render.draw(self.predicates.model, self.fx_opts)
 
     -- Emissive / Translucent 3D Pass (explosions, shields, domes, beacons,
     -- pickups). Normal alpha blending keeps stacked VFX from blowing out to
@@ -99,7 +107,7 @@ function update(self)
     render.disable_state(graphics.STATE_CULL_FACE)
     render.enable_state(graphics.STATE_BLEND)
     render.set_blend_func(graphics.BLEND_FACTOR_SRC_ALPHA, graphics.BLEND_FACTOR_ONE_MINUS_SRC_ALPHA)
-    render.draw(self.predicates.model_emissive, world_opts)
+    render.draw(self.predicates.model_emissive, self.fx_opts)
 
     -- Additive glow pass only for projectiles/missiles. The lower material glow
     -- budget keeps bolts hot without washing out the whole scene.

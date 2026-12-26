@@ -6,9 +6,10 @@ Model previews: `docs/model_previews/` (ships, environment, hero sheet, in-game 
 
 - 24-mission campaign in 4 sectors (team battles, beacon domination, survival, escort, gate runs, ace hunts,
   dreadnought raids), quick skirmish battles, pilot levels, contracts.
-- 12 battle locations with unique Blender landmarks and skies: rift station, asteroid belt, nebula, dreadnought
-  wreck, crystal reef, mining foundry, capital-ship graveyard, precursor jump-gate nexus, volcanic caldera,
-  frozen glacier, capital-ship drydock and a thin planetary ringworld.
+- 20 battle locations with their own shape, sky and rules: a black hole that pulls ships in, a lava lake, a storm that carries
+  them around, bursting spores, barges between neon towers, a canyon, a solar farm, a broken ringworld and more.
+- Kill streaks, repair and charge crates, ship and arena choice before every sortie.
+- Daily reward, weekly league by pilot level, permanent upgrades, animated paints and trails in the shop.
 - 6 ships in 3 roles (unique Blender-authored hulls in classic space-opera archetypes), 4 upgrade nodes, 9 role modules, guided missiles, cosmetics.
 - Class-specific weapons and effects: plasma needles for interceptors, alternating kinetic tracers for fighters, heavy
   railgun lances with recoil and shockwaves for frigates; additive energy, brighter trails and new volcanic/ice asteroids.
@@ -24,6 +25,7 @@ Docs:
 - `docs/RELEASE_PLAN.md` — release roadmap, task breakdown and platform checklist.
 - `docs/STORE_METADATA.md` — store descriptions, metadata and asset specs for Yandex Games, Poki, CrazyGames.
 - `docs/SUBMISSION_CHECKLIST.md` — platform moderation requirements and step-by-step submission guide.
+- `docs/RELEASE_YANDEX.md` — release steps for Yandex Games: products, leaderboards, checks in the draft.
 - `PROJECT_DOCS.md` — architecture, module contracts, build and test.
 
 Build: see `PROJECT_DOCS.md` §5. UI/SFX/palette/font/planet-texture assets are generated with
@@ -31,5 +33,5 @@ Build: see `PROJECT_DOCS.md` §5. UI/SFX/palette/font/planet-texture assets are 
 `tools/blender/gen_models.py` (headless or via the live Blender MCP) and validated by
 `node tools/check_models.js`.
 
-Web portals: the project uses the Playgama Bridge extension (`bridge-defold` v2.4.0) with a Poki-SDK
-compatibility proxy; lock the dependency version in `game.project` before release.
+Web builds: `python tools/build.py bridge --zip` (Playgama Bridge v2.5.0: Yandex Games, CrazyGames, VK) and
+`python tools/build.py poki --zip` (Poki SDK). The script pins the portal libraries itself and does not touch `game.project`.

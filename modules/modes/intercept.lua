@@ -1,6 +1,7 @@
 -- Convoy Intercept: destroy enemy Syndicate freighters and their escorts
 -- before the cargo reaches the extraction jump gate at the end of the route.
 local math3d = require("modules.math3d")
+local arena_layout = require("modules.arena_layout")
 local flight_physics = require("modules.flight_physics")
 local pool_manager = require("modules.pool_manager")
 local audio = require("modules.audio")
@@ -38,16 +39,7 @@ function M.setup(match, api)
     if not path or #path < 2 then
         path = { { -190, 10, 160 }, { -70, 25, 40 }, { 70, -10, -70 }, { 195, 10, -165 } }
     end
-    local keep = {}
-    for _, p in ipairs(path) do keep[#keep + 1] = p end
-    for i = 1, #path - 1 do
-        local a, b = path[i], path[i + 1]
-        for k = 1, 6 do
-            local t = k / 7
-            keep[#keep + 1] = { a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t, a[3] + (b[3] - a[3]) * t }
-        end
-    end
-    api.build_environment({ keepout = keep, keep_r = 30 })
+    api.build_environment({ keepout = arena_layout.route_keep(path, 30), keep_r = 30 })
 
     match.path = {}
     local total = 0

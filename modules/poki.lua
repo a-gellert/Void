@@ -1,14 +1,10 @@
 -- Dedicated Poki SDK adapter for Defold 1.14 (extension-poki-sdk).
--- Handles ad callbacks (START / SUCCESS / ERROR), audio muting, cooldowns, and gameplay tracking.
-
-local audio = require("modules.audio")
+-- Thin wrapper: pauses, sound and the time between ads live in modules/platform.lua.
 
 local M = {}
 
 local is_initialized = false
 local gameplay_active = false
-local last_commercial_time = -999
-local COMMERCIAL_COOLDOWN = 130 -- Poki requires min 120-130s between commercial breaks
 
 -- Constants matching extension-poki-sdk
 M.COMMERCIAL_BREAK_SUCCESS = 1
@@ -54,74 +50,30 @@ function M.gameplay_stop()
     end
 end
 
-function M.try_commercial_break(on_done)
-    local now = socket.gettime()
-    if (now - last_commercial_time) < COMMERCIAL_COOLDOWN then
-        if on_done then on_done() end
-        return false
-    end
-
-    M.gameplay_stop()
-
-    if _G.poki_sdk and _G.poki_sdk.commercial_break then
-        audio.set_ad_paused(true)
-        local finished = false
-
-        _G.poki_sdk.commercial_break(function(_, status)
-            if status == _G.poki_sdk.COMMERCIAL_BREAK_START or status == M.COMMERCIAL_BREAK_START then
-                audio.set_ad_paused(true)
-            elseif status == _G.poki_sdk.COMMERCIAL_BREAK_SUCCESS or status == M.COMMERCIAL_BREAK_SUCCESS then
-                if not finished then
-                    finished = true
-                    audio.set_ad_paused(false)
-                    last_commercial_time = socket.gettime()
-                    if on_done then on_done() end
-                end
-            end
-        end)
-        return true
-    end
-
-    -- Standalone / mock fallback
-    audio.set_ad_paused(false)
-    last_commercial_time = socket.gettime()
-    if on_done then on_done() end
-    return false
+-- Ads report "opened", "rewarded", "closed" or "failed" to `on_state`: the same words as the
+-- Bridge events, so modules/platform.lua handles both portals in one place.
+function M.commercial_break(on_state)
+    local sdk = _G.poki_sdk
+    local ok = pcall(sdk.commercial_break, function(_, status)
+        if status == (sdk.COMMERCIAL_BREAK_START or M.COMMERCIAL_BREAK_START) then on_state("opened")
+        else on_state("closed") end
+    end)
+    if not ok then on_state("failed") end
 end
 
-function M.rewarded_break(on_result)
-    M.gameplay_stop()
-
-    if _G.poki_sdk and _G.poki_sdk.rewarded_break then
-        audio.set_ad_paused(true)
-        local finished = false
-
-        _G.poki_sdk.rewarded_break(function(_, status)
-            if status == _G.poki_sdk.REWARDED_BREAK_START or status == M.REWARDED_BREAK_START then
-                audio.set_ad_paused(true)
-            elseif status == _G.poki_sdk.REWARDED_BREAK_SUCCESS or status == M.REWARDED_BREAK_SUCCESS then
-                if not finished then
-                    finished = true
-                    audio.set_ad_paused(false)
-                    last_commercial_time = socket.gettime()
-                    if on_result then on_result(true) end
-                end
-            elseif status == _G.poki_sdk.REWARDED_BREAK_ERROR or status == M.REWARDED_BREAK_ERROR then
-                if not finished then
-                    finished = true
-                    audio.set_ad_paused(false)
-                    last_commercial_time = socket.gettime()
-                    if on_result then on_result(false) end
-                end
-            end
-        end)
-        return
-    end
-
-    -- Standalone dev fallback: grant reward
-    audio.set_ad_paused(false)
-    last_commercial_time = socket.gettime()
-    if on_result then on_result(true) end
+function M.rewarded_break(on_state)
+    local sdk = _G.poki_sdk
+    local ok = pcall(sdk.rewarded_break, function(_, status)
+        if status == (sdk.REWARDED_BREAK_START or M.REWARDED_BREAK_START) then
+            on_state("opened")
+        elseif status == (sdk.REWARDED_BREAK_SUCCESS or M.REWARDED_BREAK_SUCCESS) then
+            on_state("rewarded")
+            on_state("closed")
+        else
+            on_state("failed")
+        end
+    end)
+    if not ok then on_state("failed") end
 end
 
 function M.get_device_info()

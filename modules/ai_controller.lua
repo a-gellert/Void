@@ -6,10 +6,11 @@
 --  kamikaze rams the target (player / VIP / station) and detonates.
 --  dummy    tutorial target: slow orbit around an anchor, never fires.
 -- `ctx` (built by match_controller every frame):
---   ships, structures, beacons, pickups, mode, time, vip, station, skill(team) -> table
+--   ships, structures, beacons, pickups, fields, mode, time, vip, station, skill(team) -> table
 local bots_db = require("data.bots_db")
 local math3d = require("modules.math3d")
 local flight_physics = require("modules.flight_physics")
+local arena_layout = require("modules.arena_layout")
 local combat_manager = require("modules.combat_manager")
 
 local M = {}
@@ -24,12 +25,15 @@ local function compute_avoidance(pos, obstacles, extra)
         if obs.kind == "torus" then
             dx, dy, dz, d_sq = flight_physics.torus_closest_offset(pos.x, pos.y, pos.z, obs)
             avoid_r = obs.minor_r + 14.0 + extra
+        elseif obs.kind == "box" then
+            dx, dy, dz, d_sq = arena_layout.box_closest_offset(pos.x, pos.y, pos.z, obs)
+            avoid_r = 20.0 + extra
         else
             dx = pos.x - obs.x
             dy = pos.y - obs.y
             dz = pos.z - obs.z
             d_sq = dx * dx + dy * dy + dz * dz
-            avoid_r = obs.r + 18.0 + extra
+            avoid_r = obs.r + (obs.wide or 18.0) + extra
         end
         if d_sq < avoid_r * avoid_r and d_sq > 0.001 then
             local d = math.sqrt(d_sq)
@@ -40,6 +44,19 @@ local function compute_avoidance(pos, obstacles, extra)
         end
     end
     return ax, ay, az
+end
+
+-- Obstacles plus the burning part of the arena's fields (black hole core, lava).
+local function steer_clear(desired, bot, ctx, extra)
+    local ax, ay, az = compute_avoidance(bot.pos, flight_physics.get_obstacles(), extra)
+    local fields = ctx.fields
+    if fields then
+        for i = 1, #fields do
+            local fx, fy, fz = arena_layout.field_avoid(fields[i], bot.pos.x, bot.pos.y, bot.pos.z)
+            ax, ay, az = ax + fx, ay + fy, az + fz
+        end
+    end
+    desired.x, desired.y, desired.z = desired.x + ax, desired.y + ay, desired.z + az
 end
 
 local function targetable(bot, o)
@@ -206,10 +223,7 @@ local function steer_and_fight(bot, ctx, target, goal_pos, skill, dt, opts)
         desired.y = desired.y + 0.35 * sign
         desired.z = desired.z + bot.forward.x * sign * 1.35
     end
-    local ax, ay, az = compute_avoidance(bot.pos, flight_physics.get_obstacles(), bot.radius)
-    desired.x = desired.x + ax
-    desired.y = desired.y + ay
-    desired.z = desired.z + az
+    steer_clear(desired, bot, ctx, bot.radius)
     flight_physics.update_ai(bot, desired, ctl, dt, skill.turn_mult)
 
     if target and target.alive and bot.has_weapon then
@@ -395,8 +409,7 @@ local function update_kamikaze(bot, ctx, dt)
     ctl.boost, ctl.brake, ctl.strafe = false, false, 0
     local goal = (target and target.alive) and target.pos or vmath.vector3(0, 0, 0)
     local desired = math3d.normalize_or_default(goal - bot.pos, bot.forward)
-    local ax, ay, az = compute_avoidance(bot.pos, flight_physics.get_obstacles(), 0)
-    desired.x, desired.y, desired.z = desired.x + ax, desired.y + ay, desired.z + az
+    steer_clear(desired, bot, ctx, 0)
     flight_physics.update_ai(bot, desired, ctl, dt)
     if target and target.alive then
         local r = (target.radius or 4) + (bot.blast_radius or 14) * 0.55

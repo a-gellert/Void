@@ -15,6 +15,7 @@ local dust_rot = vmath.quat()
 local pickup_scale = vmath.vector3(1, 1, 1)
 local pickup_tint = vmath.vector4(1, 1, 1, 1)
 local last_dust_alpha = -1
+local CRATE_TILT = vmath.quat_rotation_z(0.32) * vmath.quat_rotation_x(0.26)
 
 local pools = {
     ships = {},
@@ -22,6 +23,7 @@ local pools = {
     missiles = {},
     vfx = {},
     asteroids = {},
+    landmarks = {},
     beacons = {},
     dreadnought = {},
     dust = {},
@@ -36,9 +38,10 @@ M.LASER_POOLS = { plasma = 96, kinetic = 48, railgun = 24 }
 M.MISSILE_POOL = 40
 M.VFX_POOL = 72
 M.ASTEROID_POOL = 40
+M.LANDMARK_POOL = 26
 M.RING_POOL = 16
 M.DEBRIS_POOL = 28
-M.PICKUP_POOL = 4
+M.PICKUP_POOL = 14 -- 2-4 fixed crates, 6 scattered, the rest fall out of wrecks
 
 local PILOT_MESHES = {
     wasp = true, phantom = true, falcon = true, raptor = true, bastion = true, aegis = true,
@@ -196,6 +199,17 @@ function M.init()
         pools.asteroids[i] = entry
     end
 
+    -- Arena landmarks: solar sails, towers, barges, ring pieces, hive pods, black hole.
+    for i = 1, M.LANDMARK_POOL do
+        local id = factory.create("/factories#landmark", HIDE_POS)
+        local entry = { id = id, urls = {} }
+        for _, name in ipairs({ "solar", "tower", "cargo", "arc", "arc_broken", "pod", "spore", "hole", "disc" }) do
+            entry.urls[name] = msg.url(nil, id, "mesh_" .. name)
+            msg.post(entry.urls[name], "disable")
+        end
+        pools.landmarks[i] = entry
+    end
+
     -- 3 Beacons
     for i = 1, 3 do
         local id = factory.create("/factories#beacon", HIDE_POS)
@@ -245,11 +259,15 @@ function M.init()
         local id = factory.create("/factories#pickup", HIDE_POS)
         local entry = {
             id = id,
-            core = msg.url(nil, id, "core"),
+            urls = {
+                repair = msg.url(nil, id, "repair"),
+                charge = msg.url(nil, id, "charge"),
+                overcharge = msg.url(nil, id, "power"),
+            },
             aura = msg.url(nil, id, "aura"),
-            r = 0.28, g = 0.95, b = 0.55,
+            r = 0.28, g = 0.95, b = 0.55, shown = false,
         }
-        msg.post(entry.core, "disable")
+        for _, u in pairs(entry.urls) do msg.post(u, "disable") end
         msg.post(entry.aura, "disable")
         pools.pickups[i] = entry
     end
@@ -297,6 +315,8 @@ function M.get_ship_slot(index)
 end
 
 -- mesh: "wasp" | "phantom" | "falcon" | "raptor" | "bastion" | "aegis" | "drone" | "kamikaze" | "freighter"
+local TRAIL_FX = { rainbow = 1, flame = 2, pulse = 3 } -- see space_trail.fp
+
 function M.configure_ship_visual(slot, mesh, tier, skin_id, trail_id, visible)
     if not slot then return end
     local u = slot.urls
@@ -317,7 +337,7 @@ function M.configure_ship_visual(slot, mesh, tier, skin_id, trail_id, visible)
     if visible and slot.active_mesh then
         if PILOT_MESHES[mesh] then
             local skin = ships_db.SKINS[skin_id] or ships_db.SKINS[1]
-            go.set(slot.active_mesh, "skin_offset", vmath.vector4(skin.u_offset, skin.v_offset, 0, 0))
+            go.set(slot.active_mesh, "skin_offset", vmath.vector4(skin.u_offset, skin.v_offset, skin.fx or 0, 0))
         else
             go.set(slot.active_mesh, "skin_offset", ZERO_VEC4)
         end
@@ -330,6 +350,9 @@ function M.configure_ship_visual(slot, mesh, tier, skin_id, trail_id, visible)
         slot.trail_color = { trail.color[1], trail.color[2], trail.color[3] }
         slot.last_dash_factor = 0
         go.set(u.trail, "tint", vmath.vector4(trail.color[1], trail.color[2], trail.color[3], 0.85))
+        local c2 = trail.color2 or trail.color
+        go.set(u.trail, "fx", vmath.vector4(TRAIL_FX[trail.fx] or 0, c2[1], c2[2], c2[3]))
+        if trail.fx then slot.trail_scale = slot.trail_scale * 1.18 end
         go.set(u.trail, "stretch", TRAIL_NORMAL_STRETCH)
     end
 end
@@ -662,38 +685,94 @@ function M.update_debris(dt)
     end
 end
 
+local STATION_KEYS = {
+    station = true, rig = true, derelict = true, gate = true,
+    solar = true, tower = true, cargo = true, arc = true, arc_broken = true,
+}
+local PANEL_SCALE = { station = 0.42, rig = 2.4, derelict = 1.5, gate = 1.1, solar = 0.46, tower = 0.42, cargo = 0.55, arc = 1.3, arc_broken = 1.3 }
+local WINDOW_SHARE = { station = 0.16, rig = 0.10, derelict = 0.03, gate = 0.0, solar = 0.0, tower = 0.46, cargo = 0.0, arc = 0.22, arc_broken = 0.07 }
+local ROCK_SCALE = { hollow = 1.0, crystal = 0.9, monolith = 0.8, comet = 0.9, pod = 0.9, spore = 1.4 }
+local env_a, env_b, env_c = vmath.vector4(), vmath.vector4(), vmath.vector4()
+
+local function set4(v, c, w)
+    v.x, v.y, v.z, v.w = c[1], c[2], c[3], w
+    return v
+end
+
+--- Paints one environment slot with the arena theme. `seed` shifts strata, veins
+--- and panels so neighbouring rocks never look like copies.
+--- `look` is only for discs: { style, inner radius, twist, speed, arms, alpha }.
+function M.paint_environment(slot, key, theme, seed, look)
+    local url = slot and slot.urls[key]
+    if not url or not theme.rock then return end
+    if key == "hole" then
+        go.set(url, "tint", set4(env_a, theme.glow, 1))
+    elseif key == "disc" then
+        look = look or {}
+        go.set(url, "tint", set4(env_a, look.inner or theme.glow, look.alpha or 0.95))
+        go.set(url, "glow", set4(env_b, look.outer or theme.nebula, look.style or 0))
+        env_c.x, env_c.y, env_c.z, env_c.w = look.radius or 0.2, look.twist or 2.4, look.speed or 0.2, look.arms or 0
+        go.set(url, "shape", env_c)
+    elseif STATION_KEYS[key] then
+        go.set(url, "hull", set4(env_a, theme.hull, PANEL_SCALE[key]))
+        go.set(url, "accent", set4(env_b, theme.accent, WINDOW_SHARE[key]))
+        go.set(url, "glow", set4(env_c, theme.glow, seed % 7))
+    else
+        -- Every other rock swaps the strata, so a field mixes two rock kinds.
+        local a, b = theme.rock, theme.rock2
+        if math.floor(seed * 10) % 2 == 1 then a, b = b, a end
+        go.set(url, "rock", set4(env_a, a, (key == "monolith") and 0.6 or 1.0))
+        go.set(url, "rock2", set4(env_b, b, seed % 6.28))
+        go.set(url, "glow", set4(env_c, theme.glow, ROCK_SCALE[key] or 1.0))
+    end
+end
+
 function M.get_asteroid_slot(i) return pools.asteroids[i] end
+function M.get_landmark_slot(i) return pools.landmarks[i] end
 function M.get_beacon_slot(i) return pools.beacons[i] end
 function M.get_dreadnought_slot(i) return pools.dreadnought[i] end
 function M.get_pickup_slot(i) return pools.pickups[i] end
 
+-- Crate colours: body accent and sign, readable from afar.
+local CRATE_COLORS = {
+    repair = { 0.26, 0.95, 0.52 },
+    charge = { 0.15, 0.86, 1.0 },
+    overcharge = { 1.0, 0.74, 0.14 },
+}
+local CRATE_HULL = { 0.74, 0.79, 0.92 }
+
 function M.configure_pickup_visual(slot, kind, active)
     if not slot then return end
-    msg.post(slot.core, active and "enable" or "disable")
+    for k, u in pairs(slot.urls) do msg.post(u, (active and k == kind) and "enable" or "disable") end
     msg.post(slot.aura, active and "enable" or "disable")
+    slot.shown, slot.kind = active, kind
     if active then
-        if kind == "repair" then
-            slot.r, slot.g, slot.b = 0.28, 0.95, 0.55
-        elseif kind == "overcharge" then
-            slot.r, slot.g, slot.b = 1.0, 0.78, 0.16
-        else
-            slot.r, slot.g, slot.b = 0.15, 0.88, 1.0
-        end
-        pickup_tint.x, pickup_tint.y, pickup_tint.z, pickup_tint.w = slot.r, slot.g, slot.b, 0.95
-        go.set(slot.core, "tint", pickup_tint)
-        pickup_tint.w = 0.22
+        local c = CRATE_COLORS[kind] or CRATE_COLORS.charge
+        slot.r, slot.g, slot.b = c[1], c[2], c[3]
+        local url = slot.urls[kind]
+        go.set(url, "hull", set4(env_a, CRATE_HULL, 0.9))
+        go.set(url, "accent", set4(env_b, c, 0))
+        go.set(url, "glow", set4(env_c, c, 1.0))
+        pickup_tint.x, pickup_tint.y, pickup_tint.z, pickup_tint.w = c[1], c[2], c[3], 0.12
         go.set(slot.aura, "tint", pickup_tint)
     else
         go.set_position(HIDE_POS, slot.id)
     end
 end
 
-function M.update_pickup_visual(slot, pulse)
+--- `shown` = false hides the crate for a blink without giving up its place.
+function M.update_pickup_visual(slot, pulse, angle, shown)
     if not slot then return end
-    local sc = 0.92 + 0.14 * pulse
+    if shown ~= slot.shown then
+        slot.shown = shown
+        msg.post(slot.urls[slot.kind], shown and "enable" or "disable")
+        msg.post(slot.aura, shown and "enable" or "disable")
+    end
+    local sc = 1.85 + 0.10 * pulse
     pickup_scale.x, pickup_scale.y, pickup_scale.z = sc, sc, sc
     go.set_scale(pickup_scale, slot.id)
-    pickup_tint.x, pickup_tint.y, pickup_tint.z, pickup_tint.w = slot.r, slot.g, slot.b, 0.16 + 0.12 * pulse
+    go.set_rotation(vmath.quat_rotation_y(angle) * CRATE_TILT, slot.id)
+    pickup_tint.x, pickup_tint.y, pickup_tint.z, pickup_tint.w = slot.r, slot.g, slot.b, 0.07 + 0.07 * pulse
     go.set(slot.aura, "tint", pickup_tint)
 end
 
@@ -814,11 +893,13 @@ end
 
 function M.hide_environment()
     local id_rot = vmath.quat()
-    for i = 1, #pools.asteroids do
-        local a = pools.asteroids[i]
-        for _, u in pairs(a.urls) do msg.post(u, "disable") end
-        go.set_position(HIDE_POS, a.id)
-        go.set_rotation(id_rot, a.id)
+    for _, list in ipairs({ pools.asteroids, pools.landmarks }) do
+        for i = 1, #list do
+            local a = list[i]
+            for _, u in pairs(a.urls) do msg.post(u, "disable") end
+            go.set_position(HIDE_POS, a.id)
+            go.set_rotation(id_rot, a.id)
+        end
     end
     for i = 1, #pools.beacons do
         local b = pools.beacons[i]
@@ -834,8 +915,9 @@ function M.hide_environment()
     end
     for i = 1, #pools.pickups do
         local pk = pools.pickups[i]
-        msg.post(pk.core, "disable")
+        for _, u in pairs(pk.urls) do msg.post(u, "disable") end
         msg.post(pk.aura, "disable")
+        pk.shown = false
         go.set_position(HIDE_POS, pk.id)
     end
     for i = 1, #pools.rings do

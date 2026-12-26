@@ -1,11 +1,10 @@
 -- Chase camera, death cam, hangar orbit, screen shake and world->GUI projection.
 local math3d = require("modules.math3d")
+local screen = require("gui.view")
 
 local M = {}
 
 local UP = vmath.vector3(0, 1, 0)
-local GUI_W = 1920
-local GUI_H = 1080
 
 local cam_pos = vmath.vector3(0, 8, 22)
 local cam_look = vmath.vector3(0, 0, -20)
@@ -45,6 +44,7 @@ end
 
 local function push_matrices(eye, look, fov, up_vec)
     local win_w, win_h = window.get_size()
+    screen.update(win_w, win_h)
     local aspect = math.max(0.2, win_w / math.max(1, win_h))
     view_mtx = vmath.matrix4_look_at(eye, look, up_vec or UP)
     proj_mtx = vmath.matrix4_perspective(math.rad(fov), aspect, 0.5, 1800)
@@ -192,7 +192,7 @@ function M.get_aim_point(dist)
     return cam_pos + d * dist
 end
 
---- Project a world point to the 1920x1080 virtual GUI space.
+--- Project a world point to GUI units (see gui/view.lua): the screen centre is 960, 540.
 function M.world_to_screen(wx, wy, wz)
     local clip = vp_mtx * vmath.vector4(wx, wy, wz, 1.0)
     local in_front = clip.w > 0.05
@@ -203,8 +203,8 @@ function M.world_to_screen(wx, wy, wz)
         ndc_x = -ndc_x
         ndc_y = -ndc_y
     end
-    local sx = (ndc_x * 0.5 + 0.5) * GUI_W
-    local sy = (ndc_y * 0.5 + 0.5) * GUI_H
+    local sx = 960 + ndc_x * 0.5 * screen.w
+    local sy = 540 + ndc_y * 0.5 * screen.h
     return sx, sy, in_front, ndc_x, ndc_y
 end
 

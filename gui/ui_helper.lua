@@ -15,6 +15,7 @@ M.C_CORAL   = vmath.vector4(1.000, 0.165, 0.294, 1.0) -- #FF2A4B
 M.C_AMBER   = vmath.vector4(1.000, 0.550, 0.100, 1.0) -- #FF8C1A
 M.C_GREEN   = vmath.vector4(0.200, 0.960, 0.650, 1.0)
 M.C_GOLD    = vmath.vector4(1.000, 0.722, 0.110, 1.0) -- #FFB81C
+M.C_INK     = vmath.vector4(0.055, 0.075, 0.150, 1.0)
 M.C_WHITE   = vmath.vector4(1.0, 1.0, 1.0, 1.0)
 M.C_DIM     = vmath.vector4(0.62, 0.72, 0.86, 1.0)
 M.C_DARK    = vmath.vector4(0.26, 0.31, 0.43, 1.0)
@@ -72,6 +73,19 @@ function M.text(parent, x, y, str, scale, color, pivot)
     return n
 end
 
+--- Sets the text and shrinks it when it is wider than `max_w` (GUI units).
+function M.fit(node, str, scale, max_w)
+    gui.set_text(node, str)
+    local w = resource.get_text_metrics(gui.get_font_resource(M.FONT), str).width * scale
+    local s = w > max_w and scale * max_w / w or scale
+    gui.set_scale(node, vmath.vector3(s, s, 1))
+end
+
+--- Video badge of a button that shows a rewarded ad.
+function M.ad_icon(button, x, y, size)
+    return M.box(button, x, y or 0, size or 46, size or 46, M.C_WHITE, "icon_ad")
+end
+
 -- Multi-line text that wraps inside `width` (virtual px at scale 1).
 function M.para(parent, x, y, str, scale, color, width, pivot)
     local n = M.text(parent, x, y, str, scale, color, pivot or gui.PIVOT_NW)
@@ -80,9 +94,24 @@ function M.para(parent, x, y, str, scale, color, width, pivot)
     return n
 end
 
+local OUTLINE = vmath.vector4(0.03, 0.05, 0.09, 0.9)
+local NO_OUTLINE = vmath.vector4(0, 0, 0, 0)
+
+--- Colour of a button and its label: dark ink on bright fills, white with an outline on dark ones.
+--- A white label on gold needs a thick outline and turns to mud at small sizes.
+function M.paint(node, lbl, color)
+    gui.set_color(node, color)
+    if not lbl then return end
+    local bright = color.x * 0.30 + color.y * 0.59 + color.z * 0.11 > 0.5
+    gui.set_color(lbl, bright and M.C_INK or M.C_WHITE)
+    gui.set_outline(lbl, bright and NO_OUTLINE or OUTLINE)
+    gui.set_shadow(lbl, NO_OUTLINE)
+end
+
 function M.button(druid_inst, parent, x, y, w, h, label_str, bg_color, sprite, on_click, text_scale)
     local node = M.box(parent, x, y, w, h, bg_color or M.C_ELEV, sprite or "panel_rounded")
     local lbl = M.text(node, 0, 0, label_str, text_scale or 0.58, M.C_WHITE, gui.PIVOT_CENTER)
+    M.paint(node, lbl, bg_color or M.C_ELEV)
     local btn = druid_inst:new_button(node, function()
         audio.play("ui_click", 0.5)
         if on_click then on_click() end

@@ -63,3 +63,8 @@ embedded_components {
   type: "factory"
   data: "prototype: \"/entities/debris/debris.go\"\n"
 }
+embedded_components {
+  id: "landmark"
+  type: "factory"
+  data: "prototype: \"/entities/landmark/landmark.go\"\n"
+}

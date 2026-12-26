@@ -1,0 +1,64 @@
+name: "space_vortex"
+tags: "model_emissive"
+vertex_program: "/assets/materials/space_emissive.vp"
+fragment_program: "/assets/materials/space_vortex.fp"
+vertex_space: VERTEX_SPACE_LOCAL
+vertex_constants {
+  name: "mtx_worldview"
+  type: CONSTANT_TYPE_WORLDVIEW
+}
+vertex_constants {
+  name: "mtx_proj"
+  type: CONSTANT_TYPE_PROJECTION
+}
+vertex_constants {
+  name: "stretch"
+  type: CONSTANT_TYPE_USER
+  value {
+    x: 1.0
+    y: 1.0
+    z: 1.0
+    w: 0.0
+  }
+}
+fragment_constants {
+  name: "tint"
+  type: CONSTANT_TYPE_USER
+  value {
+    x: 1.0
+    y: 0.8
+    z: 0.5
+    w: 1.0
+  }
+}
+fragment_constants {
+  name: "glow"
+  type: CONSTANT_TYPE_USER
+  value {
+    x: 1.0
+    y: 0.4
+    z: 0.1
+    w: 0.0
+  }
+}
+fragment_constants {
+  name: "shape"
+  type: CONSTANT_TYPE_USER
+  value {
+    x: 0.3
+    y: 2.0
+    z: 0.1
+    w: 0.0
+  }
+}
+fragment_constants {
+  name: "fx_time"
+  type: CONSTANT_TYPE_USER
+  value {
+    x: 0.0
+    y: 0.0
+    z: 0.0
+    w: 0.0
+  }
+}
+max_page_count: 0

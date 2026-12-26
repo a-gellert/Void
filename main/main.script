@@ -8,9 +8,13 @@ local campaign_db = require("data.campaign_db")
 local ships_db = require("data.ships_db")
 local arenas_db = require("data.arenas_db")
 local audio = require("modules.audio")
-local poki = require("modules.poki")
 local platform = require("modules.platform")
 local web_overlay = require("modules.web_overlay")
+local test_bridge = require("modules.test_bridge")
+local shop = require("modules.shop")
+local arena = require("modules.arena")
+
+local CLOUD_WAIT = 3.0 -- a new device waits this long for the cloud save before the first screen
 
 local HANGAR_BAY_TINT = vmath.vector4(0.45, 0.52, 0.68, 1.0)
 local HANGAR_HOLO_TINT = vmath.vector4(0.10, 0.82, 0.88, 0.34)
@@ -36,14 +40,18 @@ local function start_battle(self, cfg)
     match_controller.start(cfg)
 end
 
-local function start_mission(self, mission_id)
+-- `ship` is the choice made before the sortie; `rented` means it was unlocked for one flight.
+local function start_mission(self, mission_id, ship, rented)
     if not campaign_db.get(mission_id) then mission_id = "s1m1" end
-    start_battle(self, match_controller.campaign_config(mission_id))
+    local cfg = match_controller.campaign_config(mission_id)
+    cfg.force_ship, cfg.rented = ship, rented
+    start_battle(self, cfg)
 end
 
-local function start_skirmish(self, preset_id, mutator_id)
-    local cfg = match_controller.skirmish_config(preset_id, mutator_id)
+local function start_skirmish(self, preset_id, mutator_id, ship, rented, arena_id)
+    local cfg = match_controller.skirmish_config(preset_id, mutator_id, arena_id)
     cfg.mutator_id = mutator_id
+    cfg.force_ship, cfg.rented = ship, rented
     start_battle(self, cfg)
 end
 
@@ -69,32 +77,78 @@ local function refresh_hangar_ship(self, preview)
     pool_manager.configure_ship_visual(slot, stats.mesh, stats.tier, skin, trail, true)
     -- A static turntable frame: hide the long engine plume so it does not wash
     -- out the holographic pad in the menu.
-    msg.post(slot.urls.trail, "disable")
+    if not (preview and preview.show_trail) then msg.post(slot.urls.trail, "disable") end
     go.set_position(vmath.vector3(0, 0, 0), slot.id)
     go.set_rotation(vmath.quat(), slot.id)
     pool_manager.set_ship_trail_dash(slot, 0)
 end
 
-local function enter_hangar(self)
+-- `target` opens the ship choice for the next sortie instead of the main menu.
+local function enter_hangar(self, target)
     self.screen = "hangar"
     match_controller.stop_match()
     input_state.reset()
     local th = arenas_db.THEMES.kepler
-    msg.post("@render:", "clear_color", { color = vmath.vector4(th.clear[1], th.clear[2], th.clear[3], 1) })
-    go.set("/star_dome#mesh", "tint", vmath.vector4(th.stars[1], th.stars[2], th.stars[3], th.stars[4]))
-    go.set("/star_dome#nebula", "tint", vmath.vector4(th.nebula[1], th.nebula[2], th.nebula[3], th.nebula_alpha or 0.55))
-    go.set("/star_dome#planets", "tint", vmath.vector4(th.planet[1], th.planet[2], th.planet[3], 1.0))
-    go.set("/star_dome#planet_giant", "tint", vmath.vector4(th.planet[1], th.planet[2], th.planet[3], 1.0))
-    go.set("/star_dome#planet_rings", "tint", vmath.vector4(
-        math.min(1.0, th.planet[1] * 1.08),
-        math.min(1.0, th.planet[2] * 1.08),
-        math.min(1.0, th.planet[3] * 1.08), 0.9))
-    go.set("/star_dome#sun", "tint", vmath.vector4(th.sun[1], th.sun[2], th.sun[3], 1.0))
+    arena.apply_sky(th)
     go.set_rotation(vmath.quat_rotation_y(th.sky_rot or 0), "/star_dome")
     set_hangar_room(true)
     msg.post("/hud#hud_combat", "set_visible", { visible = false })
-    msg.post("/hangar#hangar", "set_visible", { visible = true })
-    refresh_hangar_ship(self)
+    msg.post("/hangar#hangar", "set_visible", { visible = true, preflight = target })
+    refresh_hangar_ship(self, target and { hidden = true } or nil)
+end
+
+-- ============================================================ AUTOMATED CHECKS
+local function spores_alive(m)
+    local n = 0
+    for _, s in ipairs(m.structures) do if s.hazard and s.alive then n = n + 1 end end
+    return n
+end
+
+local function bots_alive(m)
+    local n = 0
+    for _, s in ipairs(m.ships) do if s.alive and not s.is_player then n = n + 1 end end
+    return n
+end
+
+local function test_state(self)
+    local m = match_controller.get_state()
+    local p = m.player
+    local crates_on = 0
+    local pr = progress.get()
+    for i = 1, #(m.pickups or {}) do if m.pickups[i].active then crates_on = crates_on + 1 end end
+    return {
+        screen = self.screen, mode = m.mode, active = m.active or false, finished = m.finished or false,
+        paused = m.paused or false, time = m.time_elapsed, device = input_state.device,
+        credits = pr.credits, parts = pr.parts, skin = pr.equipped_skin, trail = pr.equipped_trail,
+        daily = progress.daily_status().ready, rented = self.last_cfg and self.last_cfg.rented or false,
+        kills = m.stats and m.stats.kills or 0, crates = m.stats and m.stats.crates or 0, crates_on = crates_on,
+        chain = m.streak and m.streak.chain or 0, burst = m.streak and m.streak.time or 0,
+        pos = p and { p.pos.x, p.pos.y, p.pos.z } or nil, field = p and p.field_kind or "", danger = p and p.field_danger or 0,
+        spores = m.arena and spores_alive(m) or 0, bots = bots_alive(m), deaths = m.stats and m.stats.deaths or 0, probe = m.probe, score = m.score, layout = m.layout and m.layout.id or "",
+        ship = p and p.ship_id or "", hull = p and p.hull / math.max(1, p.max_hull) or 0,
+        shield = p and p.shield / math.max(1, p.max_shield) or 0,
+        steer = { input_state.steer_x, input_state.steer_y }, boost = input_state.boost, brake = input_state.brake,
+        lock = p and p.locked_target ~= nil or false,
+        aim = p and p.aim_dir and { p.aim_dir.x, p.aim_dir.y, p.aim_dir.z } or { 0, 0, 0 },
+    }
+end
+
+local function test_command(self, cmd)
+    local name, arg = cmd:match("^(%w+):?(.*)$")
+    if name == "battle" then
+        local layout, mode, theme = arg:match("([%w_]+),([%w_]+),?([%w_]*)")
+        start_battle(self, { kind = "skirmish", preset_id = "sk_tdm", mode = mode, layout = layout,
+            theme = theme ~= "" and theme or arenas_db.get_layout(layout).theme, difficulty = 3, bot_tier = 2, allies = 3, enemies = 4,
+            params = { target_score = 40, waves = 3 }, time_limit = 300 })
+    elseif name == "fast" then self.test_steps = tonumber(arg) or 1
+    elseif name == "mission" then start_mission(self, arg)
+    elseif name == "hangar" then enter_hangar(self)
+    elseif name == "paint" then
+        local s, skin, trail = progress.get(), arg:match("(%d+),(%d+)")
+        s.equipped_skin, s.equipped_trail = tonumber(skin), tonumber(trail)
+        if self.screen == "hangar" then refresh_hangar_ship(self) end
+    elseif name == "screen" then msg.post("/hangar#hangar", "test_screen", { name = arg })
+    else match_controller.test_command(name, arg) end
 end
 
 function init(self)
@@ -124,37 +178,70 @@ function init(self)
         end)
     end
     platform.init()
+    test_bridge.init()
     web_overlay.install_background()
     local p = progress.load()
-    progress.sync_cloud()
     audio.set_muted(p.settings.muted)
     audio.start_ambient()
     pool_manager.init()
     set_hangar_room(false)
-    -- Dev previews: index.html?hangar=1 opens the menu, ?battle=1 starts the
-    -- next mission directly for art reviews.
-    local force_hangar, force_battle = false, false
-    if html5 and html5.run then
-        local ok, res = pcall(html5.run, "(location.search.indexOf('hangar=1')>=0)?'1':'0'")
-        force_hangar = ok and res == "1"
-        local ok2, res2 = pcall(html5.run, "(location.search.indexOf('battle=1')>=0)?'1':'0'")
-        force_battle = ok2 and res2 == "1"
+
+    progress.on_profile_changed = function(changed)
+        if not changed then return end
+        audio.set_muted(progress.settings().muted)
+        msg.post("/hangar#hangar", "profile_changed")
     end
-    -- Poki "first 15 seconds": brand-new pilots drop straight into the flight tutorial.
-    if force_battle then
-        start_mission(self, progress.next_mission().id)
-    elseif force_hangar then
-        enter_hangar(self)
-    elseif progress.get_stars("s1m1") == 0 and p.match_count == 0 then
-        start_mission(self, "s1m1")
-    else
-        enter_hangar(self)
-    end
+    platform.sync_time()
+    shop.load(function()
+        shop.restore(function(count)
+            msg.post("/hangar#hangar", "profile_changed")
+            if count > 0 then msg.post("/hangar#hangar", "purchases_restored", { count = count }) end
+        end)
+    end)
+
+    -- A pilot with a save on this device plays at once. On a new device the cloud answers
+    -- first, otherwise a veteran would be sent back to the flight school.
+    local begin = platform.once(function() self.begin = true end)
+    progress.sync_cloud(function(changed)
+        progress.on_profile_changed(changed)
+        begin()
+    end)
+    if progress.is_fresh() then timer.delay(CLOUD_WAIT, false, begin) else begin() end
+end
+
+local function has_query(text)
+    if not (html5 and html5.run) then return false end
+    local ok, res = pcall(html5.run, "(location.search.indexOf('" .. text .. "')>=0)?'1':'0'")
+    return ok and res == "1"
+end
+
+local function first_screen(self)
+    -- Dev previews: index.html?hangar=1 opens the menu, ?battle=1 starts the next mission
+    -- directly for art reviews.
+    if has_query("battle=1") then start_mission(self, progress.next_mission().id)
+    elseif has_query("hangar=1") then enter_hangar(self)
+    -- Brand-new pilots drop straight into the flight tutorial.
+    elseif progress.is_fresh() then start_mission(self, "s1m1")
+    else enter_hangar(self) end
+    self.ready_in = 3
 end
 
 function update(self, dt)
     local safe_dt = math.min(dt, 0.05)
     audio.update(safe_dt)
+    if self.begin then
+        self.begin = false
+        first_screen(self)
+    end
+    -- The first frames are drawn: the loading screen may go, the portal may count the game as loaded.
+    if self.ready_in then
+        self.ready_in = self.ready_in - 1
+        if self.ready_in <= 0 then
+            self.ready_in = nil
+            web_overlay.hide_loader()
+            platform.game_ready()
+        end
+    end
     if self.screen == "hangar" then
         camera_rig.update_hangar(vmath.vector3(0, 0, 0), safe_dt)
         -- Keep the giant ringed planet framed in the hangar window like a
@@ -165,50 +252,49 @@ function update(self, dt)
         go.set("#hangar_holo", "glow", HANGAR_HOLO_GLOW)
     elseif self.screen == "battle" then
         match_controller.update(safe_dt)
+        -- "fast:N" of the automated checks: a minute of battle in ten seconds.
+        for _ = 2, self.test_steps or 1 do match_controller.update(safe_dt) end
         input_state.clear_edges()
     end
     go.set_position(camera_rig.get_pos(), "/star_dome")
+    if test_bridge.enabled() then
+        test_bridge.update(dt, function() return test_state(self) end, function(cmd) test_command(self, cmd) end)
+    end
+end
+
+local function sortie_of(cfg)
+    if cfg.kind == "campaign" then return { kind = "campaign", id = cfg.mission_id } end
+    return { kind = "skirmish", id = cfg.preset_id, mutator = cfg.mutator_id, arena = cfg.arena_id }
 end
 
 function on_message(self, message_id, message)
     if message_id == hash("open_hangar") then
         enter_hangar(self)
     elseif message_id == hash("start_mission") then
-        start_mission(self, message.id)
+        start_mission(self, message.id, message.ship, message.rented)
     elseif message_id == hash("start_skirmish") then
-        start_skirmish(self, message.id, message.mutator)
+        start_skirmish(self, message.id, message.mutator, message.ship, message.rented, message.arena)
     elseif message_id == hash("retry") then
-        if self.last_cfg then
-            if self.last_cfg.kind == "campaign" then
-                start_mission(self, self.last_cfg.mission_id)
-            else
-                start_skirmish(self, self.last_cfg.preset_id, self.last_cfg.mutator_id)
-            end
-        else
-            enter_hangar(self)
-        end
+        local cfg = self.last_cfg
+        if not cfg then enter_hangar(self)
+        -- A ship rented for one flight is gone: choose again.
+        elseif cfg.rented then enter_hangar(self, sortie_of(cfg))
+        elseif cfg.kind == "campaign" then start_mission(self, cfg.mission_id, cfg.force_ship)
+        else start_skirmish(self, cfg.preset_id, cfg.mutator_id, cfg.force_ship, false, cfg.arena_id) end
     elseif message_id == hash("next") then
         local cfg = self.last_cfg
         local res = match_controller.get_state().result
-        if cfg and cfg.kind == "campaign" then
-            if res and res.won then
-                local m = campaign_db.get(cfg.mission_id)
-                local nxt = m and campaign_db.MISSIONS[m.order + 1]
-                if nxt and progress.mission_unlocked(nxt.id) then
-                    start_mission(self, nxt.id)
-                else
-                    start_mission(self, progress.next_mission().id)
-                end
-            else
-                start_mission(self, cfg.mission_id)
-            end
-        elseif cfg then
-            start_skirmish(self, cfg.preset_id, cfg.mutator_id)
+        if not cfg then enter_hangar(self)
+        elseif cfg.kind == "campaign" and res and res.won then
+            local m = campaign_db.get(cfg.mission_id)
+            local nxt = m and campaign_db.MISSIONS[m.order + 1]
+            if not (nxt and progress.mission_unlocked(nxt.id)) then nxt = progress.next_mission() end
+            enter_hangar(self, { kind = "campaign", id = nxt.id })
         else
-            enter_hangar(self)
+            enter_hangar(self, sortie_of(cfg))
         end
     elseif message_id == hash("pause_requested") then
-        if self.screen == "battle" then
+        if self.screen == "battle" and not platform.ad_active() then
             msg.post("/hud#hud_combat", "auto_pause")
         end
     elseif message_id == hash("refresh_hangar_preview") then

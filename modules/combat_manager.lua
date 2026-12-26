@@ -177,7 +177,7 @@ function M.apply_damage(target, raw_damage, weapon_type, attacker)
     if not target.is_structure then
         target.under_fire_timer = 0.85
         target.recent_dmg = (target.recent_dmg or 0) + dmg
-        if attacker then target.last_attacker = attacker end
+        if attacker then target.last_attacker, target.attacker_timer = attacker, 4.0 end
     end
 
     local before = (target.shield or 0) + target.hull
@@ -330,6 +330,32 @@ function M.cycle_player_lock(player, ships, structures)
     return picked
 end
 
+--- Touch: lock the enemy the player tapped. Returns the target or nil.
+function M.lock_at(player, ships, structures, x, y, radius)
+    if not player or not player.alive then return nil end
+    local best, best_d = nil, radius * radius
+    local max_range_sq = (player.weapon_range * 1.55) ^ 2
+    local function check(c)
+        if not lockable(player, c) or math3d.vec_dist_sq(player.pos, c.pos) > max_range_sq then return end
+        local sx, sy, in_front = camera_rig.world_to_screen(c.pos.x, c.pos.y, c.pos.z)
+        if not in_front then return end
+        local dx, dy = sx - x, sy - y
+        local d = dx * dx + dy * dy
+        if d < best_d then best, best_d = c, d end
+    end
+    for i = 1, #ships do check(ships[i]) end
+    if structures then
+        for i = 1, #structures do check(structures[i]) end
+    end
+    if best then
+        player.locked_target = best
+        player.manual_lock_timer = 4.0
+        player.lock_anim = 1.0
+        audio.play("lock", 0.45, 1.15)
+    end
+    return best
+end
+
 -- ================================================================== FIRING
 local function break_cloak(ship)
     if (ship.cloak_timer or 0) > 0 then
@@ -338,12 +364,16 @@ local function break_cloak(ship)
     end
 end
 
+-- Bolts turn white-gold while the kill streak burst lasts.
+local STREAK_COLOR = { 1.0, 0.80, 0.28 }
+
 --- Fire primary weapon. target: entity for lead aim (optional); aim_point: fallback point.
 function M.fire_primary(ship, target, aim_point)
     if not ship.alive or not ship.has_weapon or ship.fire_cd > 0 then return false end
     local rate = ship.weapon_rate
         * ((ship.overdrive_timer or 0) > 0 and modules_db.MODULES.overdrive.rate_mult or 1.0)
         * ((ship.overcharge_timer or 0) > 0 and 1.35 or 1.0)
+        * (ship.streak_rate or 1.0)
         * (ship.zone_rate_mult or 1.0)
     ship.fire_cd = 1.0 / rate
 
@@ -383,7 +413,8 @@ function M.fire_primary(ship, target, aim_point)
         -- Never shoot backwards through the own hull.
         if vmath.dot(dir, ship.forward) < 0.2 then dir = ship.forward end
         spawn_laser(ship, world_muzzle, dir, ship.proj_speed, dmg_per_bolt, ship.weapon_type,
-            ship.weapon_range, ship.proj_color, ship.weapon_style, ship.bolt_scale)
+            ship.weapon_range, ((ship.streak_rate or 1) > 1) and STREAK_COLOR or ship.proj_color, ship.weapon_style,
+            (ship.bolt_scale or 1) * (((ship.streak_rate or 1) > 1) and 1.25 or 1))
         spawn_muzzle_flash(ship, world_muzzle, dir, style)
     end
 
@@ -645,6 +676,14 @@ local function point_hits_obstacle(pos, obstacles)
         if obs.kind == "torus" then
             local _, _, _, d_sq = flight_physics.torus_closest_offset(pos.x, pos.y, pos.z, obs)
             if d_sq <= obs.minor_r * obs.minor_r then return true end
+        elseif obs.kind == "box" then
+            local dx, dy, dz = pos.x - obs.x, pos.y - obs.y, pos.z - obs.z
+            if dx * dx + dy * dy + dz * dz <= obs.r * obs.r
+                and math.abs(dx * obs.ux + dy * obs.uy + dz * obs.uz) <= obs.hx
+                and math.abs(dx * obs.vx + dy * obs.vy + dz * obs.vz) <= obs.hy
+                and math.abs(dx * obs.wx + dy * obs.wy + dz * obs.wz) <= obs.hz then
+                return true
+            end
         elseif not obs.no_projectile_block and math3d.dist_sq(pos.x, pos.y, pos.z, obs.x, obs.y, obs.z) <= obs.r * obs.r then
             return true
         end

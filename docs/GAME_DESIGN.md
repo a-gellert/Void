@@ -9,8 +9,8 @@ Casual 3D arcade space combat for the browser (Poki / CrazyGames / Yandex Games)
 objectives and boss raids in short 2–4 minute sorties, inspired by session space shooters. Original
 setting, ships, names and art; generated low-poly assets.
 
-**Core loop:** sortie (2–4 min) → stars + credits + parts + XP → upgrade ship / buy hull / swap modules →
-next mission. Contracts give a side goal across all modes.
+**Core loop:** choose a ship → sortie (2–4 min) → stars + credits + parts + XP → upgrade ship / buy hull / swap modules →
+next mission. A daily reward and a weekly league bring the pilot back. Contracts give a side goal across all modes.
 
 **Setting:** you are a rookie pilot of the Frontier Guard. The Rust Syndicate pirates raid the Kepler
 outskirts; behind them stands the Void Armada with its dreadnoughts. Four sectors lead to the Void Core.
@@ -25,14 +25,14 @@ and a circular skill fan. The hangar is a panoramic dock with a holographic laun
 
 | Action | Mouse + keyboard | Touch | Gamepad |
 |---|---|---|---|
-| Steer | Mouse-aim: move the mouse, the ship turns to the reticle (click captures the cursor) | Floating stick, left half | Left stick |
-| Fire | Hold LMB (auto-fire on lock, toggle in settings) | Hold FIRE (auto-fire on lock) | RT |
+| Steer | Mouse-aim: move the mouse, the ship turns to the reticle (click captures the cursor) | Floating stick under the left thumb; swipe on the right half for fine aim | Left stick |
+| Fire | Hold LMB (auto-fire on lock, toggle in settings) | Auto-fire while an enemy is in the ring; the FIRE button works too | RT |
 | Guided missile | RMB / F / R (needs a lock) | MSL | Y / RB |
-| Boost (energy) | Hold Shift or W | Hold BOOST | LT |
-| Brake (tighter turns) | Hold S | — | LB |
+| Boost (energy) | Hold Shift or W | Hold BOOST, or double-tap to latch it | LT |
+| Brake (tighter turns) | Hold S | Automatic in hard turns | LB |
 | Strafe | A / D | — | — |
 | Evade roll | Space or double-tap A/D (breaks missile locks) | EVADE | A |
-| Switch target | C / Middle Mouse | — | D-pad Left/Right |
+| Switch target | C / Middle Mouse | Tap the enemy | D-pad Left/Right |
 | Modules | Q / E or 1 / 2 | M1 / M2 | X / B |
 | Scoreboard / pause | Tab / Esc, P | — / II | Back / Start |
 
@@ -54,7 +54,8 @@ Flight model:
   Without a lock, shots converge on the point under the reticle.
 - **Asteroid bumps:** hitting an obstacle hard (> 22 m/s into the surface) costs ~2.5–5 % hull and speed.
 
-Settings: sound, auto-fire, steering sensitivity (0.6–1.5×), invert Y, language (EN / RU / PT / TR).
+Settings: sound, auto-fire, steering sensitivity (0.6–1.5×), invert Y, language (EN / RU / PT / TR), touch button size,
+left-handed layout.
 
 ## 3. Ships
 
@@ -107,6 +108,13 @@ ice/red worlds, a distant sun, a dense galactic band and a soft tinted nebula pe
 
 Universal: guided missile (40 dmg, recharge 8 s per charge, needs lock), evade, boost.
 
+**Kill streak.** Three kills with no more than 12 s between them light a burst: +40 % fire rate for 5 s, +1.5 s per kill
+while it burns, 8 s at most. Death resets the chain (`modules/streak.lua`).
+
+**Choosing a ship.** Every sortie starts from the pre-flight screen: six ships with a one-line fighting style and four bars, upgrades
+of the chosen ship, and the arena in a skirmish. After the first battle the pilot takes Falcon or Bastion for free. A ship that is
+not owned can be flown once for a rewarded video, at the tier of the pilot's own ship.
+
 ## 5. Modes
 
 | Mode | Win | Lose | Notes |
@@ -123,24 +131,35 @@ Universal: guided missile (40 dmg, recharge 8 s per charge, needs lock), evade, 
 | Convoy Intercept | all enemy freighters destroyed | freighter escapes / timer | armored Syndicate cargo ships along escort path |
 | Anomaly Hold | 100 points | enemy 100 / timer | shifting Rift Anomaly (+25% fire rate, +60% energy regen) |
 
-Pickups across layouts: **repair** (+40 % hull), **charge** (shield, energy, cooldowns, missiles) and **overcharge** (+35 % damage & fire rate for 10 s), 16–22 s respawn.
+**Crates** drift in space: **repair** (+40 % hull), **charge** (shield, energy, cooldowns, missiles) and **overcharge** (+35 % damage & fire
+rate for 10 s). Every arena has 2–4 fixed crates and 6 scattered ones that return after 26 s. Wrecks drop more: drones 16 %, pilots 42 %,
+aces always; a battered pilot is offered repairs more often. A crate from a wreck lives 16 s. A ship that does not need a crate leaves it.
 
-**Battle locations (14).** Every arena has its own obstacle field, sky theme, beacon triangle, escort route and race loop; mission themes can override the sector palette. Precursor jump gates grant a slipstream surge when flown through.
+**Battle locations (20).** Every arena has its own shape, sky, beacon triangle, escort route and race loop. Seven of them change the
+rules of the fight; the rule is told on screen at the start. In modes with a route (race, convoy, intercept, training) nothing moves or bursts.
 
-| Location | Theme | Landmarks / cover | Notes |
+| Location | Id | Shape and landmarks | What is special |
 |---|---|---|---|
-| Rift | kepler | ring station, hollow asteroid, scattered rocks | training and classic 3-lane fights |
-| Belt | ion | 26-rock metallic belt, hollow asteroid | dense cover, fast race line |
-| Nebula | crimson | ion station, hollow ring, 16 rocks | open centre, long sightlines |
-| Wreck | void | dreadnought boneyard | boss raids only |
-| Crystal Reef | cryo | 12 giant luminous crystal spires, ice hollow | narrow lanes, bright blue sky |
-| Foundry | ember | ring station + 7 mining rigs with drill pods | industrial cover, warm furnace light |
-| Graveyard | miasma | 5 broken capital hulls around a failing station | long hull cover lanes, ghost-green sky |
-| Nexus | abyss | 4 colossal precursor jump gates + 3 monolith clusters | race loop threads the gate apertures |
-| Caldera | magma | broken volcanic rim, 4 drill rigs, 2 comets | dense low cover, warm ash haze |
-| Glacier | glacier | 12 crystal blades, ice splinters, hollow ice ring | bright narrow lanes, fast race line |
-| Drydock | rust | 6 broken capital hulls + 4 ore rigs around a repair station | long hull cover lanes, convoy route |
-| Ringworld | ringworld | thin 30-rock planetary ring, 2 precursor gates, monolith spires | flat high-speed ring, gas-giant sky |
+| Kepler Station | rift | ring station, solar panels, big hollow asteroid | training and classic fights |
+| Stone River | belt | a dense river of rocks through open space | cover on the river, speed beside it |
+| Islands | nebula | clusters of rocks with gaps between them | jumps from island to island |
+| Crystal Groves | crystal | groves of ice spires | narrow lanes |
+| Foundry | foundry | mining rigs, barges | moving cover |
+| Ship Graveyard | graveyard | broken hulls and ring fragments | long hull corridors |
+| Gate Crossroads | nexus | four jump gates, monoliths | gates throw the ship forward |
+| Caldera | caldera | crater rim over a lava lake | **lava** burns the hull near the surface and lifts the ship |
+| Ice Tunnel | glacier | a tube of ice | fast race line inside |
+| Shipyard | drydock | hulls between dock ribs | long cover lanes |
+| Planet Ring | ring | thin flat ring of rocks | flat and fast |
+| Citadel | citadel | rocks and gates around the fortress | orbiting rocks |
+| Maelstrom | maelstrom | funnel with a calm eye | **storm** carries ships around: with the flow is faster |
+| Red Canyon | canyon | two walls of rock with gates | fast inside, hidden outside |
+| Solar Farm | helios | solar arrays beside a star | **energy** returns 1.5× faster |
+| Hive | hive | living pods and spores | **spores** burst when shot (78 dmg, 34 m) and set off their neighbours |
+| Neon Port | port | towers and lanes of barges | **traffic** moves through the streets |
+| Black Hole | horizon | accretion disc, orbiting rocks | **gravity** pulls in, the core burns; kills by the hole go to the last attacker |
+| Broken Ring | titan | wrecked ringworld around a station | shuttles, big arcs of cover |
+| Wreck | wreck | dreadnought boneyard | boss raids only |
 
 Note: jump gates are real tori — you can fly through the aperture or clip the ring. Crystal spires, rigs,
 hulls, monoliths and comets are solid sphere colliders; derelict hulls use several spheres along the keel.
@@ -155,36 +174,33 @@ Missions unlock in order. Star 1 = win; stars 2–3 from the mission rules.
 | 1-1 | First Flight | tutorial | rift | 1 | 1 | ≤200 s / no deaths |
 | 1-2 | Drone Sweep | hunt 12 | rift | 1 | 1 | ≤1 death / ≤150 s |
 | 1-3 | Belt Run | race 12 | belt | 1 | 1 | ≤80 s / ≤64 s |
-| 1-4 | First Blood | TDM 3v3 →10 | rift | 2 | 1 | 4+ kills / ≤1 death |
+| 1-4 | First Blood | TDM 3v3 →10 | helios | 2 | 1 | 4+ kills / ≤1 death |
 | 1-5 | Hold the Line | survival 3 | rift | 2 | 1 | station 50 % / 80 % |
 | 1-6 | The Viper | ace ×1 | belt | 3 | 2 | ≤140 s / ≤1 death |
-| 2-1 | Rift Control | domination 4v4 | rift | 3 | 2 | 5+ kills / ≤2 deaths |
-| 2-2 | Cargo Run | escort | rift | 3 | 2 | freighter 50 % / 80 % |
+| 2-1 | Rift Control | domination 4v4 | canyon | 3 | 2 | 5+ kills / ≤2 deaths |
+| 2-2 | Cargo Run | escort | port | 3 | 2 | freighter 50 % / 80 % |
 | 2-3 | Ion Slalom | race 12 + drones | glacier | 3 | 2 | ≤90 s / ≤74 s |
 | 2-4 | Siege of Ion Station | survival 5 | crystal | 4 | 2 | station 40 % / ≤1 death |
 | 2-5 | Belt Brawl | TDM 4v4 →12 | foundry | 4 | 2 | 5+ kills / ≤1 death |
 | 2-6 | Leviathan | boss Mk I | wreck | 4 | 2 | ≤140 s / ≤1 death |
 | 3-1 | Storm Convoy | escort, ion storm | drydock | 5 | 3 | freighter 45 % / 75 % |
-| 3-2 | Twin Fangs | ace ×2 | nexus | 5 | 3 | ≤170 s / ≤1 death |
+| 3-2 | Twin Fangs | ace ×2 | hive | 5 | 3 | ≤170 s / ≤1 death |
 | 3-3 | Crimson Hold | domination 5v5 | caldera | 6 | 3 | 6+ kills / ≤2 deaths |
 | 3-4 | Last Bastion | survival 6, ion storm | graveyard | 6 | 3 | station 40 % / 70 % |
-| 3-5 | Red Line | race 16 + drones | rift | 6 | 3 | ≤108 s / ≤92 s |
+| 3-5 | Red Line | race 16 + drones | titan | 6 | 3 | ≤108 s / ≤92 s |
 | 3-6 | Dreadnought Mk II | boss Mk II | wreck | 6 | 3 | ≤160 s / ≤1 death |
 | 4-1 | Void Vanguard | TDM 5v5 →15 | ring | 7 | 4 | 6+ kills / ≤2 deaths |
-| 4-2 | Lifeline | escort + kamikazes | foundry | 7 | 4 | freighter 40 % / 70 % |
+| 4-2 | Lifeline | escort + kamikazes | citadel | 7 | 4 | freighter 40 % / 70 % |
 | 4-3 | Core Defense | survival 7 | nexus | 8 | 4 | station 35 % / ≤2 deaths |
-| 4-4 | Eclipse | domination 5v5, weak shields | graveyard | 8 | 4 | 6+ kills / ≤2 deaths |
-| 4-5 | Ace Gauntlet | ace ×3 | belt | 9 | 5 | ≤220 s / ≤2 deaths |
+| 4-4 | Eclipse | domination 5v5, weak shields | horizon | 8 | 4 | 6+ kills / ≤2 deaths |
+| 4-5 | Ace Gauntlet | ace ×3 | maelstrom | 9 | 5 | ≤220 s / ≤2 deaths |
 | 4-6 | Void Leviathan | boss Mk III | wreck | 9 | 5 | ≤190 s / ≤2 deaths |
 
-Themes per sector (clear colour, star tint, dust): Kepler (teal), Ion (blue), Crimson (red), Void (violet).
-Location themes override them where it fits: Crystal Reef (cryo white-blue), Foundry (ember orange), Graveyard
-(miasma green), Nexus (abyss violet), Caldera (magma red-orange), Glacier (glacier pale cyan), Drydock (rust
-amber-brown), Ringworld (deep blue planetary ring).
+Every arena brings its own sky (`data/themes_db.lua`, 20 themes); a mission can override it.
 
 **Skirmish** (quick battles, scale with pilot level): Team Battle (Lv 1), Domination (Lv 2),
-Endless Survival (Lv 3), Dreadnought (Lv 5, Mk grows every 8 levels). Layouts rotate across the twelve-arena roster;
-skirmish picks the location's own sky theme.
+Endless Survival (Lv 3), Dreadnought (Lv 5, Mk grows every 8 levels). Arenas go in turn by default (19 of them, 13 with a
+station for Survival), or the pilot picks one before the sortie.
 
 ## 7. Progression & economy
 
@@ -194,7 +210,15 @@ skirmish picks the location's own sky theme.
 - **Skirmish reward:** win 150 cr / 2 parts / 120 XP, loss 70 / 1 / 60, +15 cr +10 XP per kill, +25 cr per survived wave.
 - **Contracts:** 3 active, re-rolled on claim (kills, wins, missile kills, stars, beacons, drones, gates, damage, modules).
 - **Cosmetics:** 24 hull paints, 12 engine trails; craft random (2 parts) or chosen (paint 4, trail 3).
-- **Ads (Poki):** 2× reward after a match, +1 tier test drive, random cosmetic; interstitial between matches ≥140 s apart.
+- **Shop (real money, looks only):** 4 animated paints (Prism, Magma, Aurora, Gold), 3 animated trails (Rainbow, Inferno, Pulse) and a
+  pack of all seven. The shop is hidden where the portal has no payments. Suggested prices are in `docs/RELEASE_YANDEX.md`.
+- **Daily reward:** 7 days, 100 → 800 credits and up to 5 parts. A full week in a row adds 25 % to the next one, up to +100 %.
+  A missed day starts the calendar over. A video doubles the reward.
+- **Weekly league:** kills since Monday 00:00 UTC. Goals 15 / 40 / 80 / 150 kills give 200 / 400 / 700 / 1200 credits and 1 / 2 / 4 / 8 parts.
+  Four divisions by pilot level (1–4, 5–9, 10–17, 18–30) are separate leaderboards, so rivals are real players of a close level.
+  Goals work for guests and without leaderboards too.
+- **Ads:** a fullscreen ad after a battle, from the second battle on, at least 130 s apart. Rewarded: a ship for one sortie,
+  2× battle reward, 2× daily reward, +1 tier for one battle, random paint or trail.
 - **Bots:** difficulty 1–10 sets aim error, fire cone, reaction, damage ×0.42–0.82, hull ×0.85–1.2, missiles (≥3),
   retreat to repairs (≥5); bot ship tier comes from the mission. Behaviour stays human: reaction delay on a new
   target, sloppy aim that settles, burst fire, slower module decisions and imperfect turn rate (below the player's
@@ -208,6 +232,12 @@ skirmish picks the location's own sky theme.
   so skirmish and contracts stay useful after the story.
 
 ## 9. Changelog (design)
+
+- **2026-12-25 — Colour, new arenas, reasons to return:**
+  - Six new arenas (Red Canyon, Solar Farm, Hive, Neon Port, Black Hole, Broken Ring); the old ones got new shapes and skies.
+  - Coloured, lit asteroids and stations; HUD plates, gauges and ability buttons in the style of the ships.
+  - Kill-streak burst, scattered crates, ship and arena choice before a sortie, a free second ship.
+  - Touch controls reworked. Shop, daily reward, weekly league, a ship for one sortie by video.
 
 - **2026-12-05 — Art-bible pass: arcade cel-shaded sci-fi:**
   - Team/role color coding is now explicit: player cobalt/white/cyan, allies teal/arctic, enemies crimson/graphite,

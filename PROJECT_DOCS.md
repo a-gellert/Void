@@ -17,28 +17,32 @@
 - **Геймдизайн, контент, баланс:** `docs/GAME_DESIGN.md`
 
 ## 2. Жёсткие правила
-1. **Без физического движка.** Никаких `collisionobject`. Коллизии — чистый Lua: сферы, торы, отрезок-сфера
-   для снарядов (`combat_manager.find_hit`, без туннелирования на 500 м/с).
+1. **Без физического движка.** Никаких `collisionobject`. Коллизии — чистый Lua: сферы, торы, повёрнутые короба
+   (`kind = "box"`, башни и баржи) и отрезок-сфера для снарядов (`combat_manager.find_hit`, без туннелирования на 500 м/с).
 2. **Пулы, без `factory.create` в бою.** `modules/pool_manager.lua`: 20 кораблей, 168 лазеров (3 отдельных пула:
-   plasma/kinetic/railgun), 40 ракет, 72 VFX, 40 препятствий/локации, 3 маяка, 9 частей дредноута, 32 пылинки,
-   4 бонуса, 16 колец.
+   plasma/kinetic/railgun), 40 ракет, 72 VFX, 40 камней и станций, 26 ориентиров арены (`entities/landmark`), 3 маяка, 9 частей дредноута, 32 пылинки,
+   14 ящиков (2–4 своих у арены, 6 разбросанных, остальные падают с обломков), 16 колец.
 3. **UI — Druid + код.** GUI-ноды строятся в `*.gui_script` через `gui/ui_helper.lua`. Боевые кнопки
    (мультитач) — собственный `gui.pick_node`, Druid только для оверлеев/меню.
 4. **Строки — только `data/lang/*.lua`** (`en` — фолбэк, `ru`, `pt`, `tr`). Шрифт содержит ASCII, кириллицу,
    PT/TR диакритику и `° × • → —`. Других символов (★ … « » ✓) не использовать — звёзды и замки рисуются спрайтами.
-5. **Poki SDK — через `modules/poki.lua`.** `gameplay_start` при первом вводе в бою, `gameplay_stop` на паузе/в конце.
-   Межстраничная реклама между матчами не чаще 140 с, звук глушится. Rewarded: 2× награда, тест-драйв, случайный скин.
+5. **Площадка — только через `modules/platform.lua`** (Playgama Bridge или Poki SDK, смотря что в сборке).
+   `game_ready` — после первых кадров меню или боя, `gameplay_start` — при первом вводе в бою, `gameplay_stop` — на паузе и в конце.
+   Полноэкранная реклама: со второго боя и не чаще раза в 130 с. За награду: корабль на вылет, 2× награда за бой и за вход,
+   +1 тир, случайная окраска. Кнопка с роликом всегда со значком `icon_ad` и прячется, если `rewarded_supported()` = false.
 6. **Симуляция — в Lua-модулях**, `main/main.script` тикает `match_controller.update(dt)` и очищает одноразовые
    флаги ввода. Скрипты сущностей не используются.
 7. **Генерация ассетов детерминирована:** UI/SFX/палитра/шрифт — `tools/gen_assets.js` (сидированный
-   `Math.random`), 3D-модели — `tools/blender/gen_models.py` (фиксированный сид, ручные примитивы).
+   `Math.random`), HUD — `tools/gen_hud.js`,
+   станция и ящики — `tools/gen_props.js`, ориентиры арен и детали неба — `tools/gen_arena.js`, остальные 3D-модели —
+   `tools/blender/gen_models.py` (фиксированный сид, ручные примитивы).
    `tools/gen_assets.js` больше не перезаписывает модели (легаси-билдер — только с `VOID_LEGACY_MODELS=1`).
 
 ## 3. Структура
 
 ```text
 ├── PROJECT_DOCS.md / docs/GAME_DESIGN.md / README.md
-├── game.project                     # Defold-конфиг, зависимости (defold-event, Druid 1.3.0, bridge-defold v2.4.0)
+├── game.project                     # Defold-конфиг, зависимости (defold-event, Druid 1.3.0, площадка подставляется сборкой)
 ├── input/game.input_binding         # мышь, WASD/стрелки, Shift, Space, Q/E/1/2, F/R/ПКМ, Tab, Esc/P, тач, геймпад
 ├── res/web/                         # кастомный HTML5-шаблон + playgama-bridge-config.json (Playgama Bridge)
 ├── main/
@@ -53,7 +57,9 @@
 ├── data/
 │   ├── ships_db.lua                 # 6 корпусов игрока + дрон/камикадзе/грузовик, апгрейды, скины, DURABILITY
 │   ├── modules_db.lua               # DASH, AFTERBURNER, BRAKE, MISSILE, 9 модулей, ROLE_DEFAULTS
-│   ├── arenas_db.lua                # 14 арен (rift/belt/nebula/wreck/crystal/foundry/graveyard/nexus/caldera/glacier/drydock/ring/citadel/maelstrom), props, кольца, маршрут эскорта, волны, THEMES
+│   ├── arenas_db.lua                # 20 арен: камни, ориентиры, поля (gravity/storm/lake), баржи, орбиты, споры, кольца, маршрут эскорта, волны, RULES
+│   ├── themes_db.lua                # 20 тем неба: два цвета туманности, форма облаков, цвет камней, планеты, звезда, галактика
+│   ├── shop_db.lua                  # 8 товаров за деньги: окраски 25–28, следы 13–15, набор
 │   ├── campaign_db.lua              # 4 сектора × 6 миссий, правила звёзд, награды, 6 пресетов SKIRMISH + MUTATORS
 │   ├── progression_db.lua           # уровни пилота, награды за уровень, шаблоны контрактов, награды схватки
 │   ├── bots_db.lua                  # имена, асы, архетипы, skill(difficulty)
@@ -61,18 +67,26 @@
 ├── modules/
 │   ├── match_controller.lua         # ядро матча: спавн, респавн, ввод игрока, события HUD, живое окружение, финиш, награды
 │   ├── modes/*.lua                  # tdm, domination, survival, escort, intercept, koth, race, hunt, ace, boss, tutorial
+│   ├── arena_layout.lua             # чистый Lua: план арены (что где стоит, коллайдеры, поля, маршруты), проверяется tools/test_arenas.lua
+│   ├── arena.lua                    # план → пулы, небо, движение: орбиты, баржи, споры, притяжение, лава, врата
+│   ├── crates.lua, streak.lua       # ящики с ремонтом и зарядом; ускорение огня за серию (чистый Lua)
+│   ├── touch_math.lua               # стик, веер кнопок, свайп, замедление у цели (чистый Lua)
+│   ├── daily.lua, league.lua, shop.lua  # награда за вход, недельная лига, покупки
+│   ├── test_bridge.lua              # состояние для проверок в браузере; команды — только debug и --bench
 │   ├── flight_physics.lua           # rate-управление игрока, ИИ-руление, тяга/энергия/тормоз/стрейф, бочка, препятствия
 │   ├── combat_manager.lua           # оружие, ракеты, модули, урон, лок-он, камикадзе, коллизии снарядов
 │   ├── ai_controller.lua            # pilot / drone / kamikaze / dummy
 │   ├── camera_rig.lua               # чейз-камера, камера смерти, орбита ангара, aim point, world_to_screen
 │   ├── input_state.lua              # общее состояние ввода (оси, удержания, одноразовые нажатия, устройство)
 │   ├── progress.lua                 # сейв v2 + миграция v1, ангар, кампания, контракты, настройки
-│   ├── platform.lua                 # единый шлюз платформ (Playgama Bridge, Poki, Yandex, CrazyGames, local)
+│   ├── platform.lua                 # единый шлюз площадок: реклама, вход, облако, время, язык
 │   ├── web_overlay.lua              # фон страницы, CSS-оверлей портретной ориентации, portrait detect
 │   ├── pool_manager.lua, math3d.lua, audio.lua, poki.lua, i18n.lua
 ├── gui/
 │   ├── hud_combat.gui(_script)      # HUD, весь боевой ввод, пауза, результаты
 │   ├── hangar.gui(_script)          # меню: HUB / CAMPAIGN / SKIRMISH / HANGAR / SETTINGS
+│   ├── screen_preflight/daily/league/shop.lua  # экраны меню: вылет (корабль, арена, улучшения), награда за вход, лига, магазин
+│   ├── hud_panel.lua, view.lua, options.lua    # пластины и шкалы HUD, видимая область, сетка настроек
 │   └── ui_helper.lua                # box/text/para/button/bar, палитра UI, auto panel frames, orientation_overlay
 ├── entities/                        # .go с моделями пулов (ship: 9 мешей + T2–T5 + trail + dome; asteroid: 5 + station + hollow + crystal/rig/derelict/gate/monolith/comet; projectile: 3 класса снарядов; vfx: sphere + ring; pickup; debris)
 └── tools/                           # gen_assets.js (2D/SFX/UI/планетные текстуры), blender/gen_models.py + mcp_boot.py/mcp_client.py (3D, небо и планеты через Blender MCP), check_models.js (контракт и бюджет)
@@ -124,11 +138,22 @@
 - Портрет: полноэкранный CSS-оверлей `#void-portrait-gate` через `modules/web_overlay.lua`
   (+ резервный in-canvas оверлей на нативной мобильной сборке).
 
-### Платформы (`modules/platform.lua`, `res/web/*`)
-- `platform.init(callback)`, `gameplay_start/stop`, `try_commercial_break(cb)`, `rewarded_break(cb)`,
-  `save_cloud/load_cloud`, `set_leaderboard`; Playgama Bridge — основной шлюз, `modules/poki.lua`
-  оставлен прокси-обёрткой для совместимости. `res/web/engine_template.html` грузит bridge с CDN
-  и локальным фолбэком; `res/web/playgama-bridge-config.json` фиксирует landscape и рекламу.
+### Площадка (`modules/platform.lua`, `res/web/*`)
+- `init`, `game_ready`, `gameplay_start/stop`, `interstitial(match_count, done)`, `rewarded(placement, done(ok))`, `rewarded_supported`,
+  `time` (часы площадки), `zone`, `is_authorized`, `authorize`, `load_cloud/save_cloud`, `get_language`, `override(mock)` для тестов.
+- Ответ рекламы приходит в скрипт, который её просил, поэтому в `done` можно вызывать `gui.*`. Ответы покупок, лиги и входа приходят
+  в чужом контексте: экран складывает их в поле и разбирает в `update()`.
+- Не открылась реклама за 8 с — игра идёт дальше без неё. Награда только после `rewarded` от площадки.
+- `progress.sync_cloud`: побеждает профиль, который ушёл дальше; корабли, окраски и покупки обоих складываются. Непрочитанное облако не перезаписывается.
+- `res/web/engine_template.html` — свой загрузчик с полосой и повтором, `playgama-bridge-config.json` — товары и таблицы.
+
+### Арены (`data/arenas_db.lua` → `modules/arena_layout.lua` → `modules/arena.lua`)
+- `arena_layout.plan(L, opts)` считает всё без движка: `items`, `obstacles`, `gates`, `spores`, `lanes`, `fields`.
+  `opts`: `keepout`, `keep_r`, `no_station`, `no_hollow`, `no_pickups`, `calm`, `extra_obstacles`.
+- Режимы с маршрутом (гонка, конвой, перехват, обучение) спокойные: ничего не движется и не взрывается.
+- Поля: `gravity` и `storm` толкают (`field_push`), ядро и лава жгут; боты обходят их через `field_avoid`.
+- Новая арена: раскладка в `arenas_db`, тема в `themes_db`, строки `arena_<id>` и при своём правиле `rule_<id>` + `M.RULES`,
+  id в `campaign_db.ALL_ARENAS`. Потом `luajit tools/test_arenas.lua`: он проверит маршруты, маяки, ящики, спавны и пулы.
 
 ### Аудио (`modules/audio.lua`)
 - `MIX` тримит выстрелы/взрывы под сигналы опасности, `alarm` на 0.55 s приглушает боевые SFX.
@@ -138,7 +163,8 @@
 
 ### Сейв (`progress`, файл `save_v2`)
 `credits, parts, xp, level, owned{}, selected, upgrades{ship}, loadouts{ship}, unlocked_skins/trails, equipped_*,
-campaign{stars{}, best_time{}}, contracts[3], stats{}, match_count, skirmish_round, test_drive_active, settings{}`.
+campaign{stars{}, best_time{}}, contracts[3], stats{}, match_count, skirmish_round, test_drive_active, settings{},
+saved_at, daily{last, streak}, league{week, kills, division, claimed}, products{}, gift_ship`.
 Старый `save_v1` мигрирует автоматически (классы → wasp/falcon/bastion, кредиты, детали, скины, настройки).
 
 ### Палитра и шейдеры
@@ -189,23 +215,39 @@ node tools/gen_assets.js
 python tools/blender/mcp_client.py --code "import os,sys,runpy; os.environ['VOID_KEEP_SCENE']='1'; sys.path.insert(0,r'D:/DProjects/Void/tools/blender'); os.chdir(r'D:/DProjects/Void'); runpy.run_path(r'D:/DProjects/Void/tools/blender/gen_models.py', run_name='__main__')"
 # контракт моделей: атрибуты, palette-UV, skin-строки, ссылки из .go, tri-бюджет
 node tools/check_models.js
-# верификация переводов i18n (все 293 ключа во всех 4 языках)
-"D:/Programs/Blender/5.2/python/bin/python.exe" tools/check_i18n.py
+# ориентиры арен, станция и ящики, картинки HUD
+node tools/gen_arena.js && node tools/gen_props.js && node tools/gen_hud.js
 
-# СБОРКА РЕЛИЗНЫХ БАНДЛОВ:
-# 1) Poki (отдельный изолированный бандл с официальным extension-poki-sdk):
-"D:/Programs/Blender/5.2/python/bin/python.exe" tools/build_poki.py
-# Результат: poki.zip (3.34 МБ, index.html строго в корне архива для Poki Inspector)
+# ПРОВЕРКИ БЕЗ ДВИЖКА
+luajit tools/check_lua.lua          # синтаксис всех скриптов
+luajit tools/test_arenas.lua        # 20 арен: маршруты, ящики, поля, пулы
+luajit tools/test_gameplay.lua      # серии, ящики, касания, награды, лига, реклама, покупки, облако
+python tools/check_i18n.py          # одинаковые ключи во всех 4 языках
 
-# 2) Яндекс.Игры, CrazyGames, VK (Playgama Bridge):
-"D:/Programs/Blender/5.2/python/bin/python.exe" tools/build_bridge.py
-# Результат: web_bridge_release.zip (3.45 МБ, index.html строго в корне архива)
+# СБОРКИ -> dist/web/<площадка>
+python tools/build.py bridge --zip  # Яндекс Игры, CrazyGames, VK: web_bridge_release.zip
+python tools/build.py poki --zip    # Poki: poki.zip
+python tools/build.py bridge --debug   # ошибки Lua видны в консоли
+python tools/build.py bridge --bench   # релизный движок с командами проверок, для FPS; не выкладывать
+
+# ПРОВЕРКА В НЕВИДИМОМ БРАУЗЕРЕ (шаги описаны в начале файла)
+node tools/web_smoke.js dist/web/bridge_debug captures/x --size=844x390 --touch=1 --platform=1 --steps="ready;wait:3;shot:menu"
 ```
+- Сборка идёт в копии проекта (`%TEMP%/void-clash-build`): `game.project` не меняется, открытый редактор не мешает.
+- FPS мерить только на `--bench` и с `--uncap=1`: отладочная сборка медленная, а невидимый браузер сам держит около 32 кадров.
 - Нативные расширения собираются на build.defold.com (нужен интернет), движок кешируется в `.internal/cache`.
 - E2E: бандл раздаётся локальным HTTP-сервером и открывается в headless Chrome/Edge через CDP (скриншоты, консоль,
   ввод мышью/клавиатурой). Ошибки Lua видны в консоли как `ERROR:SCRIPT:`.
 
 ## 6. Журнал изменений
+- **2026-12-25 — Арены, магазин, лига, касания:**
+  - **Арены:** 6 новых (canyon, helios, hive, port, horizon, titan), 13 старых получили новую форму и небо. Правила своих арен: притяжение,
+    шторм, лава, споры, баржи, быстрая энергия у звезды. Модели `gen_arena.js`, шейдеры `space_vortex`, `space_hole`, `space_rock`, `space_station`.
+  - **HUD:** пластины, шкалы и кнопки в стиле кораблей, раскладка от края до края на любом телефоне. Касания: плавающий стик, свайп,
+    захват касанием, фиксация форсажа, автоогонь, размер кнопок и режим для левши.
+  - **Бой:** серия из 3 сбитых ускоряет огонь, ящики с ремонтом и зарядом разбросаны по арене и падают с обломков, выбор корабля и арены перед вылетом.
+  - **Экономика:** корабль на вылет за ролик, 8 товаров (только вид), награда за вход, недельная лига по 4 дивизионам, улучшения на экране вылета.
+  - **Площадка:** `platform.lua` переписан, облако не теряет покупки, свой загрузчик, `build.py` вместо двух скриптов.
 - **2026-12-05 — Арт-оверхаул «Cel-Shaded Sci-Fi»:**
   - **Рендер:** `space_palette.fp` переписан на 3-ступенчатый cel-shading (фиолетовая тень `#382B66`,
     чистый базовый цвет, узкий блик), тёмно-синий ink-контур по grazing-angle, циановый rim,
@@ -326,7 +368,7 @@ node tools/check_models.js
     headless Edge — бой/HUD/туманность/планеты/touch/portrait без `ERROR:SCRIPT`.
 - **2026-11-14 — Фазы 3, 4 и 5: Мультиплатформенность (Playgama Bridge), Zero-GC и релизная сборка:**
   - **Фаза 4 (Платформы & SDK):**
-    - Добавлен Playgama Bridge (`bridge-defold` v2.4.0) — единый шлюз для 20+ веб-платформ (Яндекс.Игры, CrazyGames, VK, GameDistribution, Poki).
+    - Добавлен Playgama Bridge (`bridge-defold` v2.4.0, теперь v2.5.0) — единый шлюз для 20+ веб-платформ (Яндекс.Игры, CrazyGames, VK, GameDistribution, Poki).
     - Разработан универсальный адаптер `modules/platform.lua`: автоматический детект платформы, девайса (desktop/mobile/tablet), языка; единый API для `gameplay_start`/`stop`, `try_commercial_break` (строгий кулдаун 130 с), `rewarded_break` (2× награды, тест-драйв) и облачных сохранений `save_cloud`/`load_cloud`.
     - Создана конфигурация `res/web/playgama-bridge-config.json` с фиксацией landscape-ориентации и настройками рекламы.
     - Разработан и подключен кастомный HTML5-шаблон `res/web/engine_template.html` (`htmlfile = /res/web/engine_template.html` в `game.project`) с загрузчиком Playgama Bridge CDN + локальным фолбэком и автостандартом Defold.

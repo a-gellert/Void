@@ -6,6 +6,9 @@ local campaign_db = require("data.campaign_db")
 local progression_db = require("data.progression_db")
 local i18n = require("modules.i18n")
 local platform = require("modules.platform")
+local daily = require("modules.daily")
+local league = require("modules.league")
+local shop_db = require("data.shop_db")
 
 local M = {}
 
@@ -43,12 +46,19 @@ local function default_state()
         match_count = 0,
         skirmish_round = 0,
         test_drive_active = false,
+        saved_at = 0,
+        daily = daily.new(),
+        league = league.new(),
+        products = {},          -- bought for real money: { [product id] = true }
+        gift_ship = "",         -- first extra ship is free: its id once chosen, "-" for veterans
         settings = {
             language = i18n.detect_default(),
             muted = false,
             autofire = true,
             sensitivity = 1.0,
             invert_y = false,
+            btn_size = 2,   -- touch buttons: 1 small, 2 medium, 3 large
+            lefty = false,  -- touch: stick on the right, buttons on the left
         },
     }
 end
@@ -108,28 +118,110 @@ function M.load()
     if not ships_db.SHIPS[state.selected] or not state.owned[state.selected] then
         state.selected = "wasp"
     end
+    -- Pilots who already have a second ship do not need the welcome gift.
+    if state.gift_ship == "" then
+        for id in pairs(state.owned) do if id ~= "wasp" then state.gift_ship = "-" end end
+    end
     i18n.set_language(state.settings.language or "en")
     M.ensure_contracts()
     return state
 end
 
-function M.save()
-    if not state then return end
-    sys.save(sys.get_save_file(SAVE_APP, SAVE_FILE), state)
-    pcall(platform.save_cloud, "void_profile", state)
+-- ================================================================= SAVE
+-- The local file is written at once. The cloud copy follows at most once in CLOUD_GAP
+-- seconds (portals limit requests) and only after the cloud was read: see sync_cloud().
+local CLOUD_KEY = "void_profile"
+local CLOUD_GAP = 4
+local cloud = { ready = false, queued = false, last = -999, tries = 0 }
+
+-- JSON turns sparse arrays into garbage, so numeric keys travel as strings.
+local function to_cloud(v)
+    if type(v) ~= "table" then return v end
+    local out, n = {}, #v
+    local list = n > 0
+    for k in pairs(v) do
+        if type(k) ~= "number" or k > n then list = false end
+    end
+    for k, x in pairs(v) do out[list and k or tostring(k)] = to_cloud(x) end
+    return out
+end
+M.to_cloud = to_cloud
+
+local function numeric_keys(t)
+    local out = {}
+    for k, v in pairs(t or {}) do out[tonumber(k) or k] = v end
+    return out
 end
 
-function M.sync_cloud(callback)
-    if not state then M.load() end
-    platform.load_cloud("void_profile", function(cloud_state)
-        if type(cloud_state) == "table" and cloud_state.version == 2 then
-            if (cloud_state.xp or 0) > (state.xp or 0) or (cloud_state.level or 1) > (state.level or 1) then
-                merge_into(state, cloud_state)
-                sys.save(sys.get_save_file(SAVE_APP, SAVE_FILE), state)
-            end
-        end
-        if callback then callback() end
+local function push_cloud()
+    cloud.queued = false
+    cloud.last = platform.time()
+    platform.save_cloud(CLOUD_KEY, to_cloud(state), function(ok)
+        if not ok then cloud.last = -999 end
     end)
+end
+
+function M.save()
+    if not state then return end
+    state.saved_at = platform.time()
+    sys.save(sys.get_save_file(SAVE_APP, SAVE_FILE), state)
+    if not cloud.ready or cloud.queued then return end
+    local wait = CLOUD_GAP - (platform.time() - cloud.last)
+    if wait <= 0 or not timer then push_cloud() return end
+    cloud.queued = true
+    timer.delay(wait, false, push_cloud)
+end
+
+--- Which of two profiles went further. Equal ones: the one saved later.
+function M.is_newer(a, b)
+    local pa, pb = (a.level or 1) * 1e6 + (a.xp or 0), (b.level or 1) * 1e6 + (b.xp or 0)
+    if pa ~= pb then return pa > pb end
+    return (a.saved_at or 0) > (b.saved_at or 0)
+end
+
+local function union(dst, src)
+    for k, v in pairs(src or {}) do if v then dst[k] = v end end
+end
+
+--- Takes the cloud profile if it went further. Purchases, ships and paint of both are kept.
+function M.adopt(other)
+    other.unlocked_skins = numeric_keys(other.unlocked_skins)
+    other.unlocked_trails = numeric_keys(other.unlocked_trails)
+    local mine = state
+    if not M.is_newer(other, mine) then
+        union(mine.products, other.products)
+        return false
+    end
+    state = default_state()
+    merge_into(state, other)
+    for _, key in ipairs({ "products", "owned", "unlocked_skins", "unlocked_trails" }) do union(state[key], mine[key]) end
+    for k, v in pairs(mine.settings) do state.settings[k] = v end
+    if not ships_db.SHIPS[state.selected] or not state.owned[state.selected] then state.selected = "wasp" end
+    M.ensure_contracts()
+    return true
+end
+
+--- done(changed): true when the profile of the cloud replaced the local one.
+function M.sync_cloud(done)
+    if not state then M.load() end
+    platform.load_cloud(CLOUD_KEY, function(data, status)
+        local changed = false
+        if status == "ok" and data.version == 2 then changed = M.adopt(data) end
+        if status == "error" then
+            -- Not read, so not written either. Try again later.
+            cloud.tries = cloud.tries + 1
+            if timer and cloud.tries < 6 then timer.delay(12, false, function() M.sync_cloud(M.on_profile_changed) end) end
+        else
+            cloud.ready = true
+            if changed then M.save() end
+        end
+        if done then done(changed) end
+    end)
+end
+
+--- True for a pilot who has never finished a battle on this device.
+function M.is_fresh()
+    return M.get().match_count == 0 and M.get_stars("s1m1") == 0
 end
 
 function M.get()
@@ -161,6 +253,13 @@ function M.get_combat_upgrades(ship_id)
         }
     end
     return u
+end
+
+--- Upgrades of the ship that flies now: a rented one matches the tier of the pilot's own ship.
+function M.sortie_upgrades(ship_id)
+    local s = M.get()
+    if s.owned[ship_id] then return M.get_combat_upgrades(ship_id) end
+    return ships_db.uniform_upgrades(M.get_player_tier(s.selected))
 end
 
 function M.get_player_tier(ship_id)
@@ -206,6 +305,32 @@ function M.buy_ship(ship_id)
     state.selected = ship_id
     M.save()
     return true
+end
+
+M.GIFT_SHIPS = { falcon = true, bastion = true }
+
+--- After the first battles a pilot takes one ship of another class for free.
+function M.can_take_gift(ship_id)
+    local s = M.get()
+    return s.gift_ship == "" and s.match_count > 0 and not s.owned[ship_id] and M.GIFT_SHIPS[ship_id] or false
+end
+
+function M.take_gift(ship_id)
+    if not M.can_take_gift(ship_id) then return false end
+    state.gift_ship = ship_id
+    state.owned[ship_id] = true
+    state.selected = ship_id
+    M.save()
+    return true
+end
+
+--- How many upgrades the pilot can pay for right now.
+function M.affordable_upgrades(ship_id)
+    local n = 0
+    for _, key in ipairs({ "hull", "weapon", "shield", "engine" }) do
+        if M.can_upgrade(ship_id or M.get().selected, key) then n = n + 1 end
+    end
+    return n
 end
 
 function M.select_ship(ship_id)
@@ -399,11 +524,11 @@ end
 -- ============================================================== COSMETICS
 local function collect_locked_cosmetics(s)
     local locked_skins = {}
-    for i = 1, #ships_db.SKINS do
+    for i = 1, ships_db.FREE_SKINS do
         if not s.unlocked_skins[i] then locked_skins[#locked_skins + 1] = i end
     end
     local locked_trails = {}
-    for i = 1, #ships_db.TRAILS do
+    for i = 1, ships_db.FREE_TRAILS do
         if not s.unlocked_trails[i] then locked_trails[#locked_trails + 1] = i end
     end
     return locked_skins, locked_trails
@@ -451,9 +576,9 @@ end
 function M.can_craft_cosmetic(kind, id)
     local s = M.get()
     if kind == "skin" then
-        if not id or id < 1 or id > #ships_db.SKINS or s.unlocked_skins[id] then return false, 0 end
+        if not id or id < 1 or id > ships_db.FREE_SKINS or s.unlocked_skins[id] then return false, 0 end
     elseif kind == "trail" then
-        if not id or id < 1 or id > #ships_db.TRAILS or s.unlocked_trails[id] then return false, 0 end
+        if not id or id < 1 or id > ships_db.FREE_TRAILS or s.unlocked_trails[id] then return false, 0 end
     else
         return false, 0
     end
@@ -488,6 +613,72 @@ function M.unlock_random_cosmetic()
     s.credits = s.credits + 250
     M.save()
     return "credits", 250
+end
+
+-- =========================================================== REAL MONEY
+function M.owns_product(id)
+    local s = M.get()
+    if s.products[id] then return true end
+    local p = shop_db.get(id)
+    -- Bought one by one, all items of the set are the set.
+    if not p or not p.skins then return false end
+    for _, k in ipairs(p.skins) do if not s.unlocked_skins[k] then return false end end
+    for _, k in ipairs(p.trails) do if not s.unlocked_trails[k] then return false end end
+    return true
+end
+
+--- Unlocks and puts on what was bought. Returns false if the pilot already has it.
+function M.grant_product(id)
+    local s, p = M.get(), shop_db.get(id)
+    if not p or s.products[id] then return false end
+    s.products[id] = true
+    for _, k in ipairs(p.skins or { p.skin }) do
+        s.unlocked_skins[k] = true
+        s.equipped_skin = k
+    end
+    for _, k in ipairs(p.trails or { p.trail }) do
+        s.unlocked_trails[k] = true
+        s.equipped_trail = k
+    end
+    M.save()
+    return true
+end
+
+-- ================================================================ DAILY
+function M.daily_status()
+    return daily.status(M.get().daily, daily.day_number(platform.time(), platform.zone()))
+end
+
+--- Takes today's reward (x2 after a video). Returns the reward or nil.
+function M.claim_daily(double)
+    local s = M.get()
+    local r = daily.claim(s.daily, daily.day_number(platform.time(), platform.zone()))
+    if not r then return nil end
+    local k = double and 2 or 1
+    r.credits, r.parts = r.credits * k, r.parts * k
+    M.add_rewards(r.credits, r.parts)
+    return r
+end
+
+-- =============================================================== LEAGUE
+--- League record of the current week.
+function M.league()
+    local s = M.get()
+    if league.roll(s.league, platform.time(), s.level) then M.save() end
+    return s.league
+end
+
+function M.add_league_kills(n)
+    local l = M.league()
+    l.kills = l.kills + math.max(0, n or 0)
+    league.submit(l)
+    return l
+end
+
+function M.claim_league()
+    local g = league.claim(M.league())
+    if g then M.add_rewards(g.credits, g.parts) end
+    return g
 end
 
 return M

@@ -13,6 +13,8 @@ uniform mediump sampler2D tex0;
 uniform fs_uniforms
 {
     mediump vec4 tint;
+    mediump vec4 fx;       // x: 1 rainbow, 2 flame, 3 pulse; yzw: second colour
+    highp vec4 fx_time;
 };
 
 void main()
@@ -24,7 +26,19 @@ void main()
     float t = var_t;
     float radial = clamp(length(var_local.xy) / 0.34, 0.0, 1.0);
 
-    vec3 tail_colour = base.rgb * tint.rgb * 2.05 + tint.rgb * 0.30;
+    // Premium trails: the colour runs along the plume.
+    vec3 paint = tint.rgb;
+    float time = fx_time.x;
+    if (fx.x > 2.5) {
+        float ring_wave = smoothstep(0.25, 0.75, 0.5 + 0.5 * sin(t * 22.0 - time * 16.0));
+        paint = mix(tint.rgb * 0.75, fx.yzw * 1.35, ring_wave);
+    } else if (fx.x > 1.5) {
+        float lick = 0.5 + 0.5 * sin(t * 13.0 - time * 21.0 + sin(var_local.x * 14.0 + time * 9.0) * 1.6);
+        paint = mix(fx.yzw, tint.rgb, clamp(t * 1.25 + (lick - 0.5) * 0.55, 0.0, 1.0));
+    } else if (fx.x > 0.5) {
+        paint = 0.55 + 0.45 * cos(6.2831 * (t * 1.15 - time * 0.9 + vec3(0.0, 0.33, 0.67)));
+    }
+    vec3 tail_colour = base.rgb * paint * 2.05 + paint * 0.30;
     vec3 hot_core = vec3(1.62, 1.52, 1.40);
     vec3 colour = mix(hot_core, tail_colour, smoothstep(0.01, 0.38, t));
 

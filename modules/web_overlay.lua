@@ -19,6 +19,15 @@ function M.install_background()
     run("(function(){var c='#02040a';document.documentElement.style.background=c;if(document.body)document.body.style.background=c;})()")
 end
 
+--- The page shows its own loading screen until the first playable frame.
+function M.hide_loader()
+    run("(function(){if(window.voidReady)voidReady();return true;})()")
+end
+
+function M.toggle_fullscreen()
+    run("(function(){var d=document,e=d.getElementById('app-container')||d.documentElement;if(!d.fullscreenElement&&!d.webkitFullscreenElement){(e.requestFullscreen||e.webkitRequestFullscreen).call(e);}else{(d.exitFullscreen||d.webkitExitFullscreen).call(d);}return true;})()")
+end
+
 function M.is_portrait()
     local res = run("(window.innerHeight>window.innerWidth)?'1':'0'")
     return res == "1"

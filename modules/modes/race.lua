@@ -2,6 +2,7 @@
 -- Each gate refills 35 energy so chaining afterburner pays off.
 -- params.turrets: pirate drones harass the course.
 local math3d = require("modules.math3d")
+local arena_layout = require("modules.arena_layout")
 local pool_manager = require("modules.pool_manager")
 local audio = require("modules.audio")
 
@@ -81,9 +82,8 @@ function M.setup(match, api)
     local count = match.cfg.params.rings or 12
     match.gates = M.build_gates(pts, count)
     match.gate_index = 1
-    local keep = {}
-    for _, p in ipairs(pts) do keep[#keep + 1] = p end
-    api.build_environment({ keepout = keep, keep_r = 26, no_hollow = true })
+    -- Gates need room around them, the straight line between two gates has to be free too.
+    api.build_environment({ keepout = arena_layout.route_keep(pts, 13, true), keep_r = 26, no_hollow = true, no_scatter = true })
 
     local g1 = match.gates[1]
     match.cfg.player_pos = g1.pos - g1.dir * 70 + vmath.vector3(0, 4, 0)

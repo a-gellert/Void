@@ -1,4 +1,5 @@
 -- Main menu: HUB / CAMPAIGN / SKIRMISH / HANGAR screens + SETTINGS overlay.
+-- Pre-flight, league, shop and the daily reward are separate files: gui/screen_*.lua.
 local druid = require("druid.druid")
 local _
 local ui = require("gui.ui_helper")
@@ -9,8 +10,18 @@ local progression_db = require("data.progression_db")
 local i18n = require("modules.i18n")
 local progress = require("modules.progress")
 local audio = require("modules.audio")
-local poki = require("modules.poki")
+local platform = require("modules.platform")
 local web_overlay = require("modules.web_overlay")
+local view = require("gui.view")
+local options = require("gui.options")
+local preflight = require("gui.screen_preflight")
+local daily_screen = require("gui.screen_daily")
+local league_screen = require("gui.screen_league")
+local shop_screen = require("gui.screen_shop")
+local league = require("modules.league")
+local shop = require("modules.shop")
+local shop_db = require("data.shop_db")
+local input_state = require("modules.input_state")
 
 local UPGRADE_KEYS = { "hull", "weapon", "shield", "engine" }
 local STAT_SPECS = {
@@ -38,6 +49,19 @@ local function is_mobile_platform()
     return name == "android" or name == "ios" or name == "iphone os" or name == "ipados"
 end
 
+local function place_sides(self)
+    for _, e in ipairs(self.side_nodes or {}) do
+        gui.set_position(e.node, vmath.vector3(self.side * e.dir, 0, 0))
+    end
+end
+
+-- A transparent group glued to the left (-1) or right (1) edge.
+local function side_group(self, parent, dir)
+    local n = ui.box(parent, 0, 0, 0, 0, vmath.vector4(0, 0, 0, 0))
+    self.side_nodes[#self.side_nodes + 1] = { node = n, dir = dir }
+    return n
+end
+
 -- Keep the whole menu inside notches / rounded display corners. The hangar
 -- has no world-space HUD markers, so a gentle uniform fit is safe here.
 local function update_adaptivity(self)
@@ -45,22 +69,26 @@ local function update_adaptivity(self)
     if self.adapt_dirty or self.last_w ~= w or self.last_h ~= h then
         self.adapt_dirty = false
         self.last_w, self.last_h = w, h
+        view.update(w, h)
         local l, r, t, b = 0, 0, 0, 0
         local web = html5 and web_overlay.get_safe_insets() or nil
         if web and web.w > 0 and web.h > 0 then
-            l = math.min(160, math.max(0, web.l / web.w * 1920))
-            r = math.min(160, math.max(0, web.r / web.w * 1920))
-            t = math.min(120, math.max(0, web.t / web.h * 1080))
-            b = math.min(120, math.max(0, web.b / web.h * 1080))
+            l = math.min(160, math.max(0, web.l / web.w * view.w - view.ext_x))
+            r = math.min(160, math.max(0, web.r / web.w * view.w - view.ext_x))
+            t = math.min(120, math.max(0, web.t / web.h * view.h - view.ext_y))
+            b = math.min(120, math.max(0, web.b / web.h * view.h - view.ext_y))
         elseif window.get_safe_area and w > 0 and h > 0 then
             local sa = window.get_safe_area()
             if sa then
-                l = math.min(160, math.max(0, (sa.inset_left or 0) / w * 1920))
-                r = math.min(160, math.max(0, (sa.inset_right or 0) / w * 1920))
-                t = math.min(120, math.max(0, (sa.inset_top or 0) / h * 1080))
-                b = math.min(120, math.max(0, (sa.inset_bottom or 0) / h * 1080))
+                l = math.min(160, math.max(0, (sa.inset_left or 0) / w * view.w - view.ext_x))
+                r = math.min(160, math.max(0, (sa.inset_right or 0) / w * view.w - view.ext_x))
+                t = math.min(120, math.max(0, (sa.inset_top or 0) / h * view.h - view.ext_y))
+                b = math.min(120, math.max(0, (sa.inset_bottom or 0) / h * view.h - view.ext_y))
             end
         end
+        -- Wide screens: side columns move towards the edges, the ship gets more room.
+        self.side = math.min(190, math.max(0, view.ext_x - 20))
+        place_sides(self)
         local sx = (1920 - l - r) / 1920
         local sy = (1080 - t - b) / 1080
         if sx > 0.7 and sy > 0.7 then
@@ -94,7 +122,7 @@ end
 
 local function toast(self, text, color)
     self.toast_timer = 2.6
-    gui.set_text(self.toast, text)
+    ui.fit(self.toast, text, 0.62, 860)
     gui.set_color(self.toast, color or ui.C_GOLD)
     gui.set_enabled(self.toast_bg, true)
 end
@@ -106,7 +134,7 @@ local function star_rule_text(rule)
 end
 
 -- ====================================================================== REFRESH
-local refresh
+local refresh, go_screen
 
 local function refresh_topbar(self)
     local s = progress.get()
@@ -133,16 +161,27 @@ local function refresh_hub(self)
     gui.set_text(self.hub.sub_skirmish, i18n.t("skirmish_sub"))
     gui.set_text(self.hub.lbl_hangar, i18n.t("hangar"))
     gui.set_text(self.hub.sub_hangar, i18n.t("ship_" .. s.selected) .. "  T" .. progress.get_player_tier(s.selected))
-    gui.set_text(self.hub.lbl_play, i18n.t("play") .. ":  " .. string.format("%d-%d  ", nm.sector, nm.index) .. i18n.t("m_" .. nm.id .. "_name"))
+gui.set_text(self.hub.lbl_play, i18n.t("play"))
+    ui.fit(self.hub.sub_play, string.format("%d-%d  ", nm.sector, nm.index) .. i18n.t("m_" .. nm.id .. "_name"), 0.46, 540)
+    local can_buy = progress.affordable_upgrades()
+    if can_buy > 0 then gui.set_text(self.hub.sub_hangar, fmt("upgrades_ready", can_buy)) end
+    gui.set_color(self.hub.sub_hangar, can_buy > 0 and ui.C_GREEN or ui.C_DIM)
+    local tiles = self.hub.tiles
+    for id, t in pairs(tiles) do ui.fit(t.lbl, i18n.t(id), 0.46, 160) end
+    gui.set_enabled(tiles.league.dot, league.ready_goal(progress.league()) ~= nil)
+    gui.set_enabled(tiles.daily.dot, progress.daily_status().ready)
+    gui.set_enabled(tiles.shop.dot, false)
+    gui.set_enabled(tiles.shop.node, shop.has_any())
     gui.set_text(self.hub.contracts_title, i18n.t("contracts"))
     for i, row in ipairs(self.hub.contracts) do
         local c = s.contracts[i]
         if c then
             gui.set_enabled(row.bg, true)
             gui.set_text(row.txt, contract_text(c))
+            gui.set_enabled(row.prog, c.progress < c.target)
             gui.set_text(row.prog, string.format("%d / %d", math.min(c.progress, c.target), c.target))
             ui.set_bar(row.fill, c.progress / c.target)
-            gui.set_text(row.reward, string.format("+%d %s  +%d %s  +%d XP", c.credits, i18n.t("cr"), c.parts, i18n.t("parts"), c.xp))
+            gui.set_text(row.reward, string.format("+%d %s   %s +%d   +%d XP", c.credits, i18n.t("cr"), i18n.t("parts_n"), c.parts, c.xp))
             local done = c.progress >= c.target
             gui.set_enabled(row.btn_node, done)
             gui.set_text(row.btn_lbl, i18n.t("claim"))
@@ -160,7 +199,7 @@ local function refresh_campaign(self)
     for i, tab in ipairs(self.camp.tabs) do
         local unlocked = progress.sector_unlocked(i)
         local sec = campaign_db.SECTORS[i]
-        gui.set_color(tab.node, (i == sector) and ui.C_AQUA or (unlocked and ui.C_ELEV or ui.C_CARD))
+        ui.paint(tab.node, tab.lbl, (i == sector) and ui.C_AQUA or (unlocked and ui.C_ELEV or ui.C_CARD))
         local label = i18n.t(sec.key)
         if not unlocked then label = label .. "  " .. fmt("needs_stars", sec.stars_required) end
         gui.set_text(tab.lbl, label)
@@ -215,7 +254,7 @@ local function refresh_campaign(self)
     local bt = progress.get().campaign.best_time[m.id]
     gui.set_text(d.best, bt and fmt("best_time", math.floor(bt / 60), math.floor(bt % 60)) or "")
     gui.set_text(d.lbl_play, unlocked and i18n.t("launch") or i18n.t("locked_mission"))
-    gui.set_color(d.btn_play, unlocked and ui.C_GOLD or ui.C_CARD)
+    ui.paint(d.btn_play, d.lbl_play, unlocked and ui.C_GOLD or ui.C_CARD)
     gui.set_text(self.camp.lbl_back, i18n.t("back"))
 end
 
@@ -228,14 +267,14 @@ local function refresh_skirmish(self)
         gui.set_color(card.title, MODE_COLOR[p.mode] or ui.C_WHITE)
         gui.set_text(card.desc, i18n.t("sk_" .. p.mode .. "_desc"))
         gui.set_text(card.lbl, unlocked and i18n.t("play") or fmt("unlock_level", p.unlock_level))
-        gui.set_color(card.btn, unlocked and ui.C_GOLD or ui.C_CARD)
+        ui.paint(card.btn, card.lbl, unlocked and ui.C_GOLD or ui.C_CARD)
         gui.set_enabled(card.lock, not unlocked)
     end
     local muts = campaign_db.MUTATORS or {}
     local mut = muts[self.skirm_mutator_idx or 1]
     if mut and self.skirm.lbl_mut then
         gui.set_text(self.skirm.lbl_mut, i18n.t("mutator") .. ": " .. i18n.t("mut_" .. mut.id))
-        gui.set_color(self.skirm.btn_mut, mut.id == "normal" and ui.C_ELEV or ui.C_AMBER)
+        ui.paint(self.skirm.btn_mut, self.skirm.lbl_mut, mut.id == "normal" and ui.C_ELEV or ui.C_AMBER)
     end
     gui.set_text(self.skirm.title, i18n.t("skirmish"))
     gui.set_text(self.skirm.info, fmt("skirmish_info", math.max(1, math.min(9, 1 + math.floor(s.level / 2)))))
@@ -301,21 +340,21 @@ local function refresh_hangar(self)
     local st, price, lvl = progress.ship_status(view)
     if st == "owned" then
         gui.set_text(self.hg.lbl_action, (s.selected == view) and i18n.t("equipped") or i18n.t("select"))
-        gui.set_color(self.hg.btn_action, (s.selected == view) and ui.C_CARD or ui.C_GOLD)
+        ui.paint(self.hg.btn_action, self.hg.lbl_action, (s.selected == view) and ui.C_CARD or ui.C_GOLD)
     elseif st == "level" then
         gui.set_text(self.hg.lbl_action, fmt("unlock_level", lvl))
-        gui.set_color(self.hg.btn_action, ui.C_CARD)
+        ui.paint(self.hg.btn_action, self.hg.lbl_action, ui.C_CARD)
     else
         gui.set_text(self.hg.lbl_action, fmt("buy_for", price))
-        gui.set_color(self.hg.btn_action, (s.credits >= price) and ui.C_GOLD or ui.C_CARD)
+        ui.paint(self.hg.btn_action, self.hg.lbl_action, (s.credits >= price) and ui.C_GOLD or ui.C_CARD)
     end
     gui.set_text(self.hg.lbl_test, s.test_drive_active and i18n.t("test_drive_active") or i18n.t("test_drive"))
-    gui.set_color(self.hg.btn_test, s.test_drive_active and ui.C_GOLD or ui.C_AMBER)
-    gui.set_enabled(self.hg.btn_test, owned)
+    ui.paint(self.hg.btn_test, self.hg.lbl_test, s.test_drive_active and ui.C_GOLD or ui.C_AMBER)
+    gui.set_enabled(self.hg.btn_test, owned and platform.rewarded_supported())
 
     -- Tabs
     for i, t in ipairs(self.hg.tabs) do
-        gui.set_color(t.node, (self.hg_tab == i) and ui.C_AQUA or ui.C_ELEV)
+        ui.paint(t.node, t.lbl, (self.hg_tab == i) and ui.C_AQUA or ui.C_ELEV)
         gui.set_text(t.lbl, i18n.t(({ "tab_upgrades", "tab_modules", "tab_style" })[i]))
     end
     gui.set_enabled(self.hg.pane_upg, self.hg_tab == 1)
@@ -334,16 +373,16 @@ local function refresh_hangar(self)
         gui.set_scale(row.fill, tmp_scale)
         if not owned then
             gui.set_text(row.lbl, "-")
-            gui.set_color(row.btn, ui.C_CARD)
+            ui.paint(row.btn, row.lbl, ui.C_CARD)
         elseif lv >= 5 then
             gui.set_text(row.lbl, i18n.t("max_lv"))
-            gui.set_color(row.btn, ui.C_CARD)
+            ui.paint(row.btn, row.lbl, ui.C_CARD)
         elseif pc > 0 then
-            gui.set_text(row.lbl, string.format("%d %s\n+%d %s", cc, i18n.t("cr"), pc, i18n.t("parts")))
-            gui.set_color(row.btn, can and ui.C_GOLD or ui.C_ELEV)
+            gui.set_text(row.lbl, string.format("%d %s\n%s: %d", cc, i18n.t("cr"), i18n.t("parts_n"), pc))
+            ui.paint(row.btn, row.lbl, can and ui.C_GOLD or ui.C_ELEV)
         else
             gui.set_text(row.lbl, string.format("%d %s", cc, i18n.t("cr")))
-            gui.set_color(row.btn, can and ui.C_GOLD or ui.C_ELEV)
+            ui.paint(row.btn, row.lbl, can and ui.C_GOLD or ui.C_ELEV)
         end
     end
 
@@ -361,8 +400,8 @@ local function refresh_hangar(self)
         gui.set_color(card.node, (in1 or in2) and ui.C_ELEV or ui.C_CARD)
         gui.set_enabled(card.b1, unlocked and owned)
         gui.set_enabled(card.b2, unlocked and owned)
-        gui.set_color(card.b1, in1 and ui.C_AQUA or ui.C_BG)
-        gui.set_color(card.b2, in2 and ui.C_AQUA or ui.C_BG)
+        ui.paint(card.b1, card.l1, in1 and ui.C_AQUA or ui.C_BG)
+        ui.paint(card.b2, card.l2, in2 and ui.C_AQUA or ui.C_BG)
         gui.set_text(card.lock, unlocked and "" or fmt("unlock_level", cfg.unlock_level))
     end
     gui.set_text(self.hg.mod_hint, i18n.t("modules_hint"))
@@ -389,16 +428,32 @@ local function refresh_hangar(self)
     gui.set_text(self.hg.trails_hdr, i18n.t("trails"))
     local can_rand, rand_cost, has_locked = progress.can_craft_random()
     gui.set_text(self.hg.lbl_craft_rand, has_locked and fmt("craft_random_cost", rand_cost) or i18n.t("all_unlocked"))
-    gui.set_color(self.hg.btn_craft_rand, can_rand and ui.C_AQUA or ui.C_ELEV)
+    ui.paint(self.hg.btn_craft_rand, self.hg.lbl_craft_rand, can_rand and ui.C_AQUA or ui.C_ELEV)
     if pk then
         local can_sel, cost = progress.can_craft_cosmetic(pk.kind, pk.id)
         gui.set_text(self.hg.lbl_craft_sel, fmt("craft_selected_cost", cost))
-        gui.set_color(self.hg.btn_craft_sel, can_sel and ui.C_GOLD or ui.C_ELEV)
+        ui.paint(self.hg.btn_craft_sel, self.hg.lbl_craft_sel, can_sel and ui.C_GOLD or ui.C_ELEV)
     else
         gui.set_text(self.hg.lbl_craft_sel, has_locked and i18n.t("select_locked") or i18n.t("all_unlocked"))
-        gui.set_color(self.hg.btn_craft_sel, ui.C_CARD)
+        ui.paint(self.hg.btn_craft_sel, self.hg.lbl_craft_sel, ui.C_CARD)
     end
-    gui.set_text(self.hg.lbl_rand_ad, i18n.t("random_skin"))
+    ui.fit(self.hg.lbl_rand_ad, i18n.t("random_skin"), 0.53, 500)
+    gui.set_enabled(self.hg.btn_rand_ad, has_locked and platform.rewarded_supported())
+    local any = false
+    for _, w in ipairs(self.hg.premium) do
+        local own = progress.owns_product(w.p.id)
+        local show = own or shop.price(w.p.id) ~= nil
+        any = any or show
+        local worn = (w.p.skin and s.equipped_skin == w.p.skin) or (w.p.trail and s.equipped_trail == w.p.trail)
+        gui.set_enabled(w.border, show)
+        gui.set_color(w.border, worn and ui.C_WHITE or (own and ui.C_GOLD or ui.C_BG))
+        for _, n in ipairs({ w.fill, w.core }) do
+            local c = gui.get_color(n)
+            c.w = own and 1 or 0.55
+            gui.set_color(n, c)
+        end
+    end
+    gui.set_text(self.hg.premium_hdr, any and i18n.t("shop") or "")
     gui.set_text(self.hg.lbl_back, i18n.t("back"))
 
     local skin = (pk and pk.kind == "skin") and pk.id or s.equipped_skin
@@ -407,16 +462,17 @@ local function refresh_hangar(self)
 end
 
 local function refresh_settings(self)
-    local s = progress.settings()
+    local touch = input_state.device == "touch"
     gui.set_text(self.set.title, i18n.t("settings"))
-    gui.set_text(self.set.lbl_sound, i18n.t("sound") .. ": " .. i18n.t(s.muted and "off" or "on"))
-    gui.set_text(self.set.lbl_af, i18n.t("autofire") .. ": " .. i18n.t(s.autofire and "on" or "off"))
-    gui.set_text(self.set.lbl_sens, i18n.t("sensitivity") .. ": " .. string.format("%.2fx", s.sensitivity or 1))
-    gui.set_text(self.set.lbl_inv, i18n.t("invert_y") .. ": " .. i18n.t(s.invert_y and "on" or "off"))
-    gui.set_text(self.set.lbl_lang, i18n.t("language") .. ": " .. string.upper(i18n.get_language()))
+    options.refresh(self.set.options)
     gui.set_text(self.set.lbl_close, i18n.t("close"))
+    -- Desktop has room for the key list; on a phone the buttons take the whole screen.
+    gui.set_enabled(self.set.keys, not touch)
+    tmp_scale.x, tmp_scale.y = touch and 1.18 or 0.74, touch and 1.18 or 0.74
+    gui.set_scale(self.set.panel, tmp_scale)
+    gui.set_position(self.set.panel, vmath.vector3(touch and 0 or -300, 0, 0))
     gui.set_text(self.set.ctl_title, i18n.t("controls"))
-    gui.set_text(self.set.ctl, i18n.t("controls_kbm") .. "\n\n" .. i18n.t("controls_touch_short"))
+    gui.set_text(self.set.ctl, i18n.t("controls_kbm"))
 end
 
 refresh = function(self)
@@ -425,27 +481,37 @@ refresh = function(self)
     gui.set_enabled(self.camp.root, self.screen == "campaign")
     gui.set_enabled(self.skirm.root, self.screen == "skirmish")
     gui.set_enabled(self.hg.root, self.screen == "hangar")
+    gui.set_enabled(self.pre.root, self.screen == "preflight")
+    gui.set_enabled(self.lg.root, self.screen == "league")
+    gui.set_enabled(self.sh.root, self.screen == "shop")
     gui.set_enabled(self.set.root, self.settings_open)
     self.set.blocker:set_enabled(self.settings_open)
     if self.screen == "hub" then refresh_hub(self)
     elseif self.screen == "campaign" then refresh_campaign(self)
     elseif self.screen == "skirmish" then refresh_skirmish(self)
-    elseif self.screen == "hangar" then refresh_hangar(self) end
+    elseif self.screen == "hangar" then refresh_hangar(self)
+    elseif self.screen == "preflight" then preflight.refresh(self)
+    elseif self.screen == "league" then league_screen.refresh(self)
+    elseif self.screen == "shop" then shop_screen.refresh(self) end
+    daily_screen.refresh(self)
     if self.settings_open then refresh_settings(self) end
 end
 
-local function go_screen(self, name)
+function go_screen(self, name)
     self.screen = name
     self.preview_cosmetic = nil
     if name == "hangar" then
         self.view_ship = progress.get().selected
         msg.post("/controller#main", "hangar_framing", { x = 1.2, dist = 12 })
+    elseif name == "shop" then
+        msg.post("/controller#main", "hangar_framing", { x = -2.6, dist = 13 })
     elseif name == "hub" then
         msg.post("/controller#main", "hangar_framing", { x = 0, dist = 14 })
         msg.post("/controller#main", "refresh_hangar_preview", {})
     else
         msg.post("/controller#main", "refresh_hangar_preview", { hidden = true })
     end
+    if name == "league" then league_screen.open(self) end
     if name == "campaign" then
         local nm = progress.next_mission()
         self.sel_sector = nm.sector
@@ -457,22 +523,23 @@ end
 -- ======================================================================= BUILD
 local function build_topbar(self)
     local top = ui.box(self.root, 960, 1032, 1880, 80, ui.C_BG, "panel_rounded")
-    self.txt_title = ui.text(top, -900, 0, "", 0.66, ui.C_GOLD, gui.PIVOT_W)
+    self.txt_title = ui.text(top, -900, 0, "", 0.74, ui.C_GOLD, gui.PIVOT_W)
     local lvl_bg = ui.box(top, -330, 0, 120, 52, ui.C_GOLD, "panel_rounded")
-    self.txt_level = ui.text(lvl_bg, 0, 0, "", 0.46, ui.C_BG2)
+    self.txt_level = ui.text(lvl_bg, 0, 0, "", 0.54, ui.C_INK)
+    gui.set_outline(self.txt_level, vmath.vector4(0, 0, 0, 0))
     local _, xf = ui.bar(top, -100, 6, 300, 14, ui.C_GOLD)
     self.xp_fill = xf
-    self.txt_xp = ui.text(top, -100, -18, "", 0.28, ui.C_DIM)
+    self.txt_xp = ui.text(top, -100, -18, "", 0.42, ui.C_DIM)
     local cr_ic = ui.box(top, 210, 0, 26, 26, ui.C_GOLD, "dot")
-    self.txt_credits = ui.text(cr_ic, 24, 0, "", 0.52, ui.C_GOLD, gui.PIVOT_W)
+    self.txt_credits = ui.text(cr_ic, 24, 0, "", 0.58, ui.C_GOLD, gui.PIVOT_W)
     local pt_ic = ui.box(top, 430, 0, 24, 24, ui.C_PURPLE, "star")
-    self.txt_parts = ui.text(pt_ic, 24, 0, "", 0.52, ui.C_PURPLE, gui.PIVOT_W)
+    self.txt_parts = ui.text(pt_ic, 24, 0, "", 0.58, ui.C_PURPLE, gui.PIVOT_W)
     _, _, self.lbl_settings = ui.button(self.druid, top, 790, 0, 250, 56, "", ui.C_ELEV, "panel_rounded", function()
         self.settings_open = true
         refresh(self)
-    end, 0.42)
-    self.toast_bg = ui.box(self.root, 960, 950, 900, 60, ui.C_BG2, "panel_rounded")
-    self.toast = ui.text(self.toast_bg, 0, 0, "", 0.48, ui.C_GOLD)
+    end, 0.55)
+    self.toast_bg = ui.box(self.root, 960, 936, 900, 84, vmath.vector4(0.024, 0.039, 0.086, 1.0), "panel_rounded")
+    self.toast = ui.text(self.toast_bg, 0, 0, "", 0.62, ui.C_GOLD)
     gui.set_enabled(self.toast_bg, false)
 end
 
@@ -480,33 +547,63 @@ local function big_button(self, parent, x, y, w, h, color, fn)
     local _, node, lbl = ui.button(self.druid, parent, x, y, w, h, "", color, "panel_rounded", fn, 0.62)
     gui.set_position(lbl, vmath.vector3(-w * 0.5 + 34, 14, 0))
     gui.set_pivot(lbl, gui.PIVOT_W)
-    local sub = ui.text(node, -w * 0.5 + 34, -24, "", 0.34, ui.C_DIM, gui.PIVOT_W)
+    local sub = ui.text(node, -w * 0.5 + 34, -24, "", 0.45, ui.C_DIM, gui.PIVOT_W)
     return node, lbl, sub
+end
+
+local function open_preflight(self, target)
+    -- The flight school has its own ship and rules: nothing to choose there.
+    if target.kind == "campaign" and target.id == "s1m1" then
+        msg.post("/controller#main", "start_mission", { id = "s1m1" })
+        return
+    end
+    self.back_to = (self.screen ~= "preflight") and self.screen or self.back_to
+    preflight.open(self, target)
+    go_screen(self, "preflight")
 end
 
 local function build_hub(self)
     local h = {}
     h.root = ui.box(self.root, 0, 0, 0, 0, vmath.vector4(0, 0, 0, 0))
-    _, h.lbl_campaign, h.sub_campaign = big_button(self, h.root, 330, 780, 540, 118, ui.C_CARD, function() go_screen(self, "campaign") end)
-    _, h.lbl_skirmish, h.sub_skirmish = big_button(self, h.root, 330, 640, 540, 118, ui.C_CARD, function() go_screen(self, "skirmish") end)
-    _, h.lbl_hangar, h.sub_hangar = big_button(self, h.root, 330, 500, 540, 118, ui.C_CARD, function() go_screen(self, "hangar") end)
-    _, _, h.lbl_play = ui.button(self.druid, h.root, 1600, 110, 520, 110, "", ui.C_GOLD, "panel_rounded", function()
-        msg.post("/controller#main", "start_mission", { id = progress.next_mission().id })
-    end, 0.55)
-    h.stats = ui.text(h.root, 70, 300, "", 0.34, ui.C_DIM, gui.PIVOT_W)
+    local left, right = side_group(self, h.root, -1), side_group(self, h.root, 1)
+    _, h.lbl_campaign, h.sub_campaign = big_button(self, left, 330, 868, 560, 132, ui.C_CARD, function() go_screen(self, "campaign") end)
+    _, h.lbl_skirmish, h.sub_skirmish = big_button(self, left, 330, 724, 560, 132, ui.C_CARD, function() go_screen(self, "skirmish") end)
+    _, h.lbl_hangar, h.sub_hangar = big_button(self, left, 330, 580, 560, 132, ui.C_CARD, function() go_screen(self, "hangar") end)
+    -- Square tiles: league, daily reward, shop.
+    h.tiles = {}
+    for i, t in ipairs({
+        { id = "league", icon = "icon_trophy", color = ui.C_GOLD, open = function() go_screen(self, "league") end },
+        { id = "daily", icon = "icon_gift", color = ui.C_GREEN, open = function()
+            self.daily_open = true
+            refresh(self)
+        end },
+        { id = "shop", icon = "icon_cart", color = ui.C_AQUA, open = function() go_screen(self, "shop") end },
+    }) do
+        local _, n = ui.button(self.druid, left, 142 + (i - 1) * 188, 410, 176, 180, "", ui.C_CARD, "panel_rounded", t.open, 0.1)
+        ui.box(n, 0, 24, 84, 84, t.color, t.icon)
+        local dot = ui.box(n, 66, 68, 34, 34, ui.C_CORAL, "dot")
+        h.tiles[t.id] = { node = n, lbl = ui.text(n, 0, -60, "", 0.46, ui.C_WHITE), dot = dot }
+    end
+    h.stats = ui.text(left, 60, 280, "", 0.44, ui.C_DIM, gui.PIVOT_W)
+    _, h.btn_play, h.lbl_play = ui.button(self.druid, right, 1590, 140, 580, 150, "", ui.C_GOLD, "panel_rounded", function()
+        open_preflight(self, { kind = "campaign", id = progress.next_mission().id })
+    end, 0.92)
+    h.sub_play = ui.text(h.btn_play, 0, -42, "", 0.50, ui.C_INK)
+    gui.set_outline(h.sub_play, vmath.vector4(0, 0, 0, 0))
+    gui.set_position(h.lbl_play, vmath.vector3(0, 20, 0))
 
-    local cp = ui.box(h.root, 1590, 640, 580, 560, ui.C_BG, "panel_rounded")
-    h.contracts_title = ui.text(cp, -260, 245, "", 0.52, ui.C_GOLD, gui.PIVOT_W)
+    local cp = ui.box(right, 1590, 600, 580, 670, ui.C_BG, "panel_rounded")
+    h.contracts_title = ui.text(cp, -260, 292, "", 0.58, ui.C_GOLD, gui.PIVOT_W)
     h.contracts = {}
     for i = 1, 3 do
-        local y = 140 - (i - 1) * 160
-        local bg = ui.box(cp, 0, y, 540, 145, ui.C_CARD, "panel_rounded")
-        local txt = ui.para(bg, -250, 58, "", 0.36, ui.C_WHITE, 360)
-        local prog = ui.text(bg, 250, 52, "", 0.36, ui.C_DIM, gui.PIVOT_E)
-        local _, fill = ui.bar(bg, -45, -12, 410, 10, ui.C_AQUA)
-        local reward = ui.text(bg, -250, -44, "", 0.3, ui.C_GOLD, gui.PIVOT_W)
+        local y = 162 - (i - 1) * 198
+        local bg = ui.box(cp, 0, y, 548, 186, ui.C_CARD, "panel_rounded")
+        local txt = ui.para(bg, -254, 76, "", 0.48, ui.C_WHITE, 390)
+        local prog = ui.text(bg, 254, 60, "", 0.48, ui.C_DIM, gui.PIVOT_E)
+        local _, fill = ui.bar(bg, 0, -20, 508, 12, ui.C_AQUA)
+        local reward = ui.text(bg, -254, -58, "", 0.40, ui.C_GOLD, gui.PIVOT_W)
         local idx = i
-        local _, bn, bl = ui.button(self.druid, bg, 200, -30, 120, 54, "", ui.C_GREEN, "panel_rounded", function()
+        local _, bn, bl = ui.button(self.druid, bg, 176, -50, 180, 72, "", ui.C_GREEN, "panel_rounded", function()
             local c, levels = progress.claim_contract(idx)
             if c then
                 audio.play("coin", 0.8)
@@ -517,7 +614,7 @@ local function build_hub(self)
                 end
                 refresh(self)
             end
-        end, 0.36)
+        end, 0.48)
         h.contracts[i] = { bg = bg, txt = txt, prog = prog, fill = fill, reward = reward, btn_node = bn, btn_lbl = bl }
     end
     self.hub = h
@@ -541,7 +638,7 @@ local function build_campaign(self)
             else
                 audio.play("error", 0.4)
             end
-        end, 0.38)
+        end, 0.5)
         c.tabs[i] = { node = n, lbl = l }
     end
     c.cards = {}
@@ -556,9 +653,9 @@ local function build_campaign(self)
             end
         end, 0.1)
         card.node = n
-        card.idx = ui.text(n, -300, 0, "", 0.5, ui.C_DIM, gui.PIVOT_W)
-        card.name = ui.text(n, -200, 16, "", 0.44, ui.C_WHITE, gui.PIVOT_W)
-        card.mode = ui.text(n, -200, -22, "", 0.32, ui.C_DIM, gui.PIVOT_W)
+        card.idx = ui.text(n, -300, 0, "", 0.56, ui.C_DIM, gui.PIVOT_W)
+        card.name = ui.text(n, -200, 16, "", 0.58, ui.C_WHITE, gui.PIVOT_W)
+        card.mode = ui.text(n, -200, -22, "", 0.48, ui.C_DIM, gui.PIVOT_W)
         card.stars = {}
         for k = 1, 3 do card.stars[k] = ui.box(n, 200 + (k - 1) * 40, 0, 36, 36, ui.C_DARK, "star") end
         card.lock = ui.box(n, 280, 0, 40, 40, ui.C_DIM, "padlock")
@@ -566,28 +663,28 @@ local function build_campaign(self)
     end
     local d = {}
     local dp = ui.box(c.root, 1360, 500, 900, 820, ui.C_BG, "panel_rounded")
-    d.name = ui.text(dp, -410, 370, "", 0.62, ui.C_WHITE, gui.PIVOT_W)
-    d.mode = ui.text(dp, -410, 320, "", 0.36, ui.C_AQUA, gui.PIVOT_W)
-    d.desc = ui.para(dp, -410, 290, "", 0.38, ui.C_DIM, 820)
-    d.threat = ui.text(dp, -410, 120, "", 0.38, ui.C_CORAL, gui.PIVOT_W)
-    d.tier = ui.text(dp, -410, 80, "", 0.36, ui.C_GREEN, gui.PIVOT_W)
+    d.name = ui.text(dp, -410, 370, "", 0.69, ui.C_WHITE, gui.PIVOT_W)
+    d.mode = ui.text(dp, -410, 320, "", 0.48, ui.C_AQUA, gui.PIVOT_W)
+    d.desc = ui.para(dp, -410, 290, "", 0.5, ui.C_DIM, 820)
+    d.threat = ui.text(dp, -410, 120, "", 0.5, ui.C_CORAL, gui.PIVOT_W)
+    d.tier = ui.text(dp, -410, 80, "", 0.48, ui.C_GREEN, gui.PIVOT_W)
     d.star_ic, d.star_lbl = {}, {}
     for i = 1, 3 do
         local y = 20 - (i - 1) * 52
         d.star_ic[i] = ui.box(dp, -390, y, 40, 40, ui.C_DARK, "star")
-        d.star_lbl[i] = ui.text(dp, -355, y, "", 0.38, ui.C_WHITE, gui.PIVOT_W)
+        d.star_lbl[i] = ui.text(dp, -355, y, "", 0.5, ui.C_WHITE, gui.PIVOT_W)
     end
-    d.reward = ui.text(dp, -410, -150, "", 0.38, ui.C_GOLD, gui.PIVOT_W)
-    d.best = ui.text(dp, -410, -195, "", 0.34, ui.C_DIM, gui.PIVOT_W)
+    d.reward = ui.text(dp, -410, -150, "", 0.5, ui.C_GOLD, gui.PIVOT_W)
+    d.best = ui.text(dp, -410, -195, "", 0.45, ui.C_DIM, gui.PIVOT_W)
     _, d.btn_play, d.lbl_play = ui.button(self.druid, dp, 0, -320, 480, 100, "", ui.C_GOLD, "panel_rounded", function()
         if progress.mission_unlocked(self.sel_mission) then
-            msg.post("/controller#main", "start_mission", { id = self.sel_mission })
+            open_preflight(self, { kind = "campaign", id = self.sel_mission })
         else
             audio.play("error", 0.4)
         end
-    end, 0.62)
+    end, 0.69)
     c.detail = d
-    _, _, c.lbl_back = ui.button(self.druid, c.root, 180, 75, 280, 80, "", ui.C_ELEV, "panel_rounded", function() go_screen(self, "hub") end, 0.5)
+    _, _, c.lbl_back = ui.button(self.druid, c.root, 180, 75, 280, 80, "", ui.C_ELEV, "panel_rounded", function() go_screen(self, "hub") end, 0.56)
     self.camp = c
 end
 
@@ -595,14 +692,14 @@ local function build_skirmish(self)
     local k = {}
     k.root = ui.box(self.root, 0, 0, 0, 0, vmath.vector4(0, 0, 0, 0))
     k.title = ui.text(k.root, 960, 940, "", 0.78, ui.C_AQUA)
-    k.info = ui.text(k.root, 960, 885, "", 0.36, ui.C_DIM)
+    k.info = ui.text(k.root, 960, 885, "", 0.48, ui.C_DIM)
     _, k.btn_mut, k.lbl_mut = ui.button(self.druid, k.root, 1570, 910, 440, 62, "", ui.C_ELEV, "panel_rounded", function()
         local n = #(campaign_db.MUTATORS or {})
         if n > 0 then
             self.skirm_mutator_idx = ((self.skirm_mutator_idx or 1) % n) + 1
             refresh(self)
         end
-    end, 0.36)
+    end, 0.48)
     k.cards = {}
     for i = 1, #campaign_db.SKIRMISH do
         local col = (i - 1) % 3
@@ -611,22 +708,22 @@ local function build_skirmish(self)
         local y = 665 - row * 345
         local card = {}
         local bg = ui.box(k.root, x, y, 520, 315, ui.C_BG, "panel_rounded")
-        card.title = ui.text(bg, 0, 114, "", 0.48, ui.C_WHITE)
-        card.desc = ui.para(bg, -230, 76, "", 0.32, ui.C_DIM, 460)
+        card.title = ui.text(bg, 0, 114, "", 0.54, ui.C_WHITE)
+        card.desc = ui.para(bg, -230, 76, "", 0.48, ui.C_DIM, 460)
         card.lock = ui.box(bg, 190, 114, 42, 42, ui.C_DIM, "padlock")
         local preset = campaign_db.SKIRMISH[i]
         _, card.btn, card.lbl = ui.button(self.druid, bg, 0, -102, 440, 68, "", ui.C_GOLD, "panel_rounded", function()
             if progress.get().level >= preset.unlock_level then
                 local muts = campaign_db.MUTATORS or {}
                 local mut = muts[self.skirm_mutator_idx or 1]
-                msg.post("/controller#main", "start_skirmish", { id = preset.id, mutator = mut and mut.id or "normal" })
+                open_preflight(self, { kind = "skirmish", id = preset.id, mutator = mut and mut.id or "normal" })
             else
                 audio.play("error", 0.4)
             end
-        end, 0.44)
+        end, 0.58)
         k.cards[i] = card
     end
-    _, _, k.lbl_back = ui.button(self.druid, k.root, 180, 75, 280, 80, "", ui.C_ELEV, "panel_rounded", function() go_screen(self, "hub") end, 0.5)
+    _, _, k.lbl_back = ui.button(self.druid, k.root, 180, 75, 280, 80, "", ui.C_ELEV, "panel_rounded", function() go_screen(self, "hub") end, 0.56)
     self.skirm = k
 end
 
@@ -644,22 +741,22 @@ local function build_hangar(self)
             refresh(self)
         end, 0.1)
         card.node = n
-        card.name = ui.text(n, -185, 16, "", 0.46, ui.C_WHITE, gui.PIVOT_W)
-        card.role = ui.text(n, -185, -22, "", 0.3, ui.C_DIM, gui.PIVOT_W)
-        card.status = ui.text(n, 190, 0, "", 0.36, ui.C_GREEN, gui.PIVOT_E)
+        card.name = ui.text(n, -185, 16, "", 0.52, ui.C_WHITE, gui.PIVOT_W)
+        card.role = ui.text(n, -185, -22, "", 0.45, ui.C_DIM, gui.PIVOT_W)
+        card.status = ui.text(n, 190, 0, "", 0.48, ui.C_GREEN, gui.PIVOT_E)
         card.lock = ui.box(n, 20, 0, 34, 34, ui.C_DIM, "padlock")
         g.ships[i] = card
     end
     -- Centre: title, stats, action
     g.ship_title = ui.text(g.root, 840, 900, "", 0.7, ui.C_WHITE)
-    g.ship_role = ui.text(g.root, 840, 850, "", 0.36, ui.C_DIM)
+    g.ship_role = ui.text(g.root, 840, 850, "", 0.48, ui.C_DIM)
     local sp = ui.box(g.root, 840, 260, 700, 100, ui.C_BG, "panel_rounded")
     g.stat_cells = {}
     for i = 1, 4 do
         local cx = -262 + (i - 1) * 175
         g.stat_cells[i] = {
-            title = ui.text(sp, cx, 24, "", 0.32, ui.C_DIM),
-            val = ui.text(sp, cx, -12, "", 0.56, ui.C_WHITE),
+            title = ui.text(sp, cx, 24, "", 0.48, ui.C_DIM),
+            val = ui.text(sp, cx, -12, "", 0.63, ui.C_WHITE),
         }
     end
     _, g.btn_action, g.lbl_action = ui.button(self.druid, g.root, 840, 140, 440, 90, "", ui.C_GOLD, "panel_rounded", function()
@@ -679,18 +776,22 @@ local function build_hangar(self)
             audio.play("error", 0.4)
         end
         refresh(self)
-    end, 0.5)
+    end, 0.56)
     _, g.btn_test, g.lbl_test = ui.button(self.druid, g.root, 840, 55, 440, 60, "", ui.C_AMBER, "panel_rounded", function()
         local s = progress.get()
         if not s.test_drive_active then
-            poki.rewarded_break(function(ok)
+            platform.rewarded("test_drive", function(ok)
                 if ok then
                     s.test_drive_active = true
+                    progress.save()
                     refresh(self)
+                else
+                    toast(self, i18n.t("ad_failed"), ui.C_CORAL)
                 end
             end)
         end
-    end, 0.36)
+    end, 0.48)
+    ui.ad_icon(g.btn_test, -186, 0, 42)
 
     -- Right panel with tabs
     local rp = ui.box(g.root, 1550, 520, 680, 820, ui.C_BG, "panel_rounded")
@@ -700,7 +801,7 @@ local function build_hangar(self)
         local _, n, l = ui.button(self.druid, rp, -225 + (i - 1) * 225, 365, 215, 62, "", ui.C_ELEV, "panel_rounded", function()
             self.hg_tab = tab
             refresh(self)
-        end, 0.38)
+        end, 0.5)
         g.tabs[i] = { node = n, lbl = l }
     end
     -- Upgrades pane
@@ -710,8 +811,8 @@ local function build_hangar(self)
         local y = 250 - (i - 1) * 140
         local row = ui.box(g.pane_upg, 0, y, 630, 124, ui.C_CARD, "panel_rounded")
         local r = {}
-        r.name = ui.text(row, -295, 30, "", 0.44, ui.C_WHITE, gui.PIVOT_W)
-        r.delta = ui.text(row, -295, -36, "", 0.32, ui.C_GREEN, gui.PIVOT_W)
+        r.name = ui.text(row, -295, 30, "", 0.58, ui.C_WHITE, gui.PIVOT_W)
+        r.delta = ui.text(row, -295, -36, "", 0.48, ui.C_GREEN, gui.PIVOT_W)
         ui.box(row, -130, -2, 330, 14, ui.C_BG)
         r.fill = ui.box(row, -295, -2, 330, 14, ui.C_AQUA)
         gui.set_pivot(r.fill, gui.PIVOT_W)
@@ -724,21 +825,21 @@ local function build_hangar(self)
                 audio.play("error", 0.35)
             end
             refresh(self)
-        end, 0.36)
+        end, 0.48)
         g.upg[key] = r
     end
     -- Modules pane
     g.pane_mod = ui.box(rp, 0, 0, 0, 0, vmath.vector4(0, 0, 0, 0))
-    g.mod_hint = ui.para(g.pane_mod, -300, 315, "", 0.3, ui.C_DIM, 600)
+    g.mod_hint = ui.para(g.pane_mod, -300, 315, "", 0.45, ui.C_DIM, 600)
     g.mods = {}
     for i = 1, 3 do
         local y = 175 - (i - 1) * 205
         local card = {}
         card.node = ui.box(g.pane_mod, 0, y, 630, 190, ui.C_CARD, "panel_rounded")
-        card.name = ui.text(card.node, -295, 66, "", 0.46, ui.C_WHITE, gui.PIVOT_W)
-        card.cd = ui.text(card.node, 120, 66, "", 0.3, ui.C_DIM, gui.PIVOT_E)
-        card.desc = ui.para(card.node, -295, 40, "", 0.3, ui.C_DIM, 430)
-        card.lock = ui.text(card.node, 220, 0, "", 0.34, ui.C_CORAL)
+        card.name = ui.text(card.node, -295, 66, "", 0.52, ui.C_WHITE, gui.PIVOT_W)
+        card.cd = ui.text(card.node, 120, 66, "", 0.45, ui.C_DIM, gui.PIVOT_E)
+        card.desc = ui.para(card.node, -295, 40, "", 0.45, ui.C_DIM, 430)
+        card.lock = ui.text(card.node, 220, 0, "", 0.45, ui.C_CORAL)
         local idx = i
         local function assign(slot)
             local def = ships_db.get(self.view_ship)
@@ -749,13 +850,13 @@ local function build_hangar(self)
             end
             refresh(self)
         end
-        _, card.b1 = ui.button(self.druid, card.node, 220, 36, 140, 58, "M1", ui.C_BG, "panel_rounded", function() assign(1) end, 0.4)
-        _, card.b2 = ui.button(self.druid, card.node, 220, -36, 140, 58, "M2", ui.C_BG, "panel_rounded", function() assign(2) end, 0.4)
+        _, card.b1, card.l1 = ui.button(self.druid, card.node, 220, 36, 140, 58, "M1", ui.C_BG, "panel_rounded", function() assign(1) end, 0.53)
+        _, card.b2, card.l2 = ui.button(self.druid, card.node, 220, -36, 140, 58, "M2", ui.C_BG, "panel_rounded", function() assign(2) end, 0.53)
         g.mods[i] = card
     end
     -- Style pane
     g.pane_style = ui.box(rp, 0, 0, 0, 0, vmath.vector4(0, 0, 0, 0))
-    g.skins_hdr = ui.text(g.pane_style, -300, 300, "", 0.42, ui.C_AQUA, gui.PIVOT_W)
+    g.skins_hdr = ui.text(g.pane_style, -300, 300, "", 0.55, ui.C_AQUA, gui.PIVOT_W)
     g.skins = {}
     for i = 1, 24 do
         local col, row = (i - 1) % 8, math.floor((i - 1) / 8)
@@ -776,7 +877,7 @@ local function build_hangar(self)
         end)
         g.skins[i] = { border = border, fill = fill }
     end
-    g.trails_hdr = ui.text(g.pane_style, -300, 40, "", 0.42, ui.C_AQUA, gui.PIVOT_W)
+    g.trails_hdr = ui.text(g.pane_style, -300, 40, "", 0.55, ui.C_AQUA, gui.PIVOT_W)
     g.trails = {}
     for i = 1, 12 do
         local col, row = (i - 1) % 6, math.floor((i - 1) / 6)
@@ -797,7 +898,7 @@ local function build_hangar(self)
         end)
         g.trails[i] = { border = border, fill = fill }
     end
-    _, g.btn_craft_rand, g.lbl_craft_rand = ui.button(self.druid, g.pane_style, -160, -205, 300, 72, "", ui.C_AQUA, "panel_rounded", function()
+    _, g.btn_craft_rand, g.lbl_craft_rand = ui.button(self.druid, g.pane_style, -160, -166, 300, 66, "", ui.C_AQUA, "panel_rounded", function()
         if progress.craft_random_cosmetic() then
             self.preview_cosmetic = nil
             audio.play("heal", 0.6)
@@ -805,8 +906,8 @@ local function build_hangar(self)
             audio.play("error", 0.4)
         end
         refresh(self)
-    end, 0.34)
-    _, g.btn_craft_sel, g.lbl_craft_sel = ui.button(self.druid, g.pane_style, 160, -205, 300, 72, "", ui.C_ELEV, "panel_rounded", function()
+    end, 0.45)
+    _, g.btn_craft_sel, g.lbl_craft_sel = ui.button(self.druid, g.pane_style, 160, -166, 300, 66, "", ui.C_ELEV, "panel_rounded", function()
         local pk = self.preview_cosmetic
         if pk and progress.craft_cosmetic(pk.kind, pk.id) then
             self.preview_cosmetic = nil
@@ -815,65 +916,65 @@ local function build_hangar(self)
             audio.play("error", 0.4)
         end
         refresh(self)
-    end, 0.34)
-    _, _, g.lbl_rand_ad = ui.button(self.druid, g.pane_style, 0, -300, 620, 70, "", ui.C_CORAL, "panel_rounded", function()
-        poki.rewarded_break(function(ok)
+    end, 0.45)
+    _, g.btn_rand_ad, g.lbl_rand_ad = ui.button(self.druid, g.pane_style, 0, -244, 620, 66, "", ui.C_CORAL, "panel_rounded", function()
+        platform.rewarded("random_paint", function(ok)
             if ok then
                 self.preview_cosmetic = nil
                 progress.unlock_random_cosmetic()
                 audio.play("heal", 0.6)
                 refresh(self)
+            else
+                toast(self, i18n.t("ad_failed"), ui.C_CORAL)
             end
         end)
-    end, 0.4)
-    _, _, g.lbl_back = ui.button(self.druid, g.root, 180, 75, 280, 80, "", ui.C_ELEV, "panel_rounded", function() go_screen(self, "hub") end, 0.5)
+    end, 0.53)
+    ui.ad_icon(g.btn_rand_ad, -272, 0, 48)
+    -- Animated paints and trails from the shop: worn here, bought there.
+    g.premium_hdr = ui.text(g.pane_style, -300, -304, "", 0.50, ui.C_GOLD, gui.PIVOT_W)
+    g.premium = {}
+    for i = 1, 7 do
+        local p = shop_db.PRODUCTS[i]
+        local sw = p.skin and ships_db.SKINS[p.skin] or ships_db.TRAILS[p.trail]
+        local c, a = sw.preview or sw.color, sw.accent or sw.color2 or { 0.4, 1.0, 0.9 }
+        local border = ui.box(g.pane_style, -264 + (i - 1) * 88, -360, 66, 66, ui.C_BG, "btn_circle")
+        local fill = ui.box(border, 0, 0, 52, 52, vmath.vector4(c[1], c[2], c[3], 1), p.skin and "btn_circle" or "icon_streak")
+        local core = ui.box(border, 10, -10, 24, 24, vmath.vector4(a[1], a[2], a[3], 1), p.skin and "btn_circle" or "icon_streak")
+        self.druid:new_button(border, function()
+            audio.play("ui_click", 0.5)
+            if not progress.owns_product(p.id) then
+                shop_screen.open(self, p.id)
+                go_screen(self, "shop")
+                return
+            end
+            local s = progress.get()
+            self.preview_cosmetic = nil
+            if p.skin then s.equipped_skin = p.skin else s.equipped_trail = p.trail end
+            progress.save()
+            refresh(self)
+        end)
+        g.premium[i] = { p = p, border = border, fill = fill, core = core }
+    end
+    _, _, g.lbl_back = ui.button(self.druid, g.root, 180, 75, 280, 80, "", ui.C_ELEV, "panel_rounded", function() go_screen(self, "hub") end, 0.56)
     self.hg = g
 end
 
 local function build_settings(self)
     local t = {}
-    t.root = ui.box(self.root, 960, 540, 1920, 1080, vmath.vector4(0.02, 0.04, 0.08, 0.75))
+    t.root = ui.box(self.root, 960, 540, 3200, 2000, vmath.vector4(0.02, 0.04, 0.08, 0.80))
     t.blocker = self.druid:new_blocker(t.root)
-    local p = ui.box(t.root, -280, 0, 560, 660, ui.C_BG, "panel_rounded")
-    t.title = ui.text(p, 0, 280, "", 0.72, ui.C_AQUA)
-    local function opt(y, fn)
-        local _, _, l = ui.button(self.druid, p, 0, y, 460, 64, "", ui.C_ELEV, "panel_rounded", function()
-            fn()
-            progress.save()
-            refresh(self)
-        end, 0.4)
-        return l
-    end
-    t.lbl_sound = opt(190, function()
-        local s = progress.settings()
-        s.muted = not s.muted
-        audio.set_muted(s.muted)
-    end)
-    t.lbl_af = opt(115, function()
-        local s = progress.settings()
-        s.autofire = not s.autofire
-    end)
-    t.lbl_sens = opt(40, function()
-        local s = progress.settings()
-        local steps = { 0.6, 0.8, 1.0, 1.25, 1.5 }
-        local idx = 3
-        for i, v in ipairs(steps) do if math.abs(v - (s.sensitivity or 1)) < 0.01 then idx = i end end
-        s.sensitivity = steps[(idx % #steps) + 1]
-    end)
-    t.lbl_inv = opt(-35, function()
-        local s = progress.settings()
-        s.invert_y = not s.invert_y
-    end)
-    t.lbl_lang = opt(-110, function()
-        progress.settings().language = i18n.cycle_language()
-    end)
-    _, _, t.lbl_close = ui.button(self.druid, p, 0, -250, 460, 76, "", ui.C_GREEN, "panel_rounded", function()
+    local p = ui.box(t.root, 0, 0, 1240, 760, ui.C_BG2, "panel_rounded")
+    t.panel = p
+    t.title = ui.text(p, 0, 318, "", 0.95, ui.C_AQUA)
+    t.options = options.build(self.druid, p, 210, function() refresh(self) end)
+    _, _, t.lbl_close = ui.button(self.druid, p, 0, -290, 1160, 110, "", ui.C_GREEN, "panel_rounded", function()
         self.settings_open = false
         refresh(self)
-    end, 0.5)
-    local cpanel = ui.box(t.root, 330, 0, 600, 660, ui.C_BG, "panel_rounded")
-    t.ctl_title = ui.text(cpanel, 0, 280, "", 0.56, ui.C_GOLD)
-    t.ctl = ui.para(cpanel, -265, 235, "", 0.32, ui.C_WHITE, 530)
+    end, 0.78)
+    t.keys = ui.box(t.root, 480, 0, 600, 562, ui.C_BG2, "panel_rounded")
+    t.ctl_title = ui.text(t.keys, 0, 236, "", 0.60, ui.C_GOLD)
+    t.ctl = ui.para(t.keys, -275, 196, "", 0.42, ui.C_WHITE, 552)
+    gui.set_leading(t.ctl, 1.25)
     self.set = t
 end
 
@@ -882,12 +983,23 @@ local function build(self)
     if self.druid then self.druid:final() end
     self.druid = druid.new(self)
     self.root = ui.box(nil, 0, 0, 0, 0, vmath.vector4(0, 0, 0, 0))
+    self.side_nodes = {}
     build_topbar(self)
     build_hub(self)
     build_campaign(self)
     build_skirmish(self)
     build_hangar(self)
+    local api = {
+        toast = toast, refresh = refresh,
+        back = function(this) go_screen(this, this.screen == "preflight" and this.back_to or "hub") end,
+    }
+    preflight.build(self, api)
+    league_screen.build(self, api)
+    shop_screen.build(self, api)
     build_settings(self)
+    daily_screen.build(self, api)
+    -- Messages stay above every screen and window.
+    gui.move_above(self.toast_bg, self.day.root)
     self.orient = ui.orientation_overlay(self.root)
     ui.set_orientation_text(self.orient, i18n.t("rotate_device"), i18n.t("rotate_device_hint"))
     gui.set_enabled(self.root, self.visible)
@@ -903,6 +1015,8 @@ function init(self)
     self.sel_mission = "s1m1"
     self.skirm_mutator_idx = 1
     self.settings_open = false
+    self.daily_open = false
+    self.side = 0
     self.toast_timer = 0
     self.mobile = is_mobile_platform()
     self.portrait = false
@@ -919,6 +1033,10 @@ end
 function update(self, dt)
     if self.druid then self.druid:update(dt) end
     update_adaptivity(self)
+    if self.visible then
+        league_screen.update(self)
+        shop_screen.update(self)
+    end
     if self.toast_timer > 0 then
         self.toast_timer = self.toast_timer - dt
         if self.toast_timer <= 0 then gui.set_enabled(self.toast_bg, false) end
@@ -927,11 +1045,18 @@ end
 
 function on_input(self, action_id, action)
     if not self.visible then return false end
-    if self.portrait then return true end
+    -- Nothing may be pressed under the portrait gate or a running ad.
+    if self.portrait or platform.ad_active() then return true end
+    if action_id == hash("touch_multi") and input_state.device ~= "touch" then
+        input_state.device = "touch"
+        refresh(self)
+    end
     if action_id == hash("pause") and action.pressed then
-        if self.settings_open then
-            self.settings_open = false
+        if self.settings_open or self.daily_open then
+            self.settings_open, self.daily_open = false, false
             refresh(self)
+        elseif self.screen == "preflight" then
+            go_screen(self, self.back_to or "hub")
         elseif self.screen ~= "hub" then
             go_screen(self, "hub")
         end
@@ -947,14 +1072,44 @@ function on_message(self, message_id, message)
         update_adaptivity(self)
         return
     end
+    if message_id == hash("profile_changed") then
+        if self.visible then refresh(self) end
+        return
+    end
+    if message_id == hash("purchases_restored") then
+        if self.visible then toast(self, fmt("restored", message.count), ui.C_GREEN) end
+        return
+    end
+    if message_id == hash("test_screen") then
+        self.daily_open, self.settings_open = false, false
+        if message.name == "daily" then
+            self.daily_open = true
+            go_screen(self, "hub")
+        elseif message.name == "preflight" then open_preflight(self, { kind = "skirmish", id = "sk_tdm", mutator = "normal" })
+        elseif message.name == "settings" then
+            self.settings_open = true
+            refresh(self)
+        elseif message.name == "style" then
+            self.hg_tab = 3
+            go_screen(self, "hangar")
+        else go_screen(self, message.name) end
+        return
+    end
     if message_id == hash("set_visible") then
         self.visible = message.visible and true or false
         gui.set_enabled(self.root, self.visible)
         if self.visible then
             self.settings_open = false
+            self.adapt_dirty = true
+            -- A new pilot sees the menu first; the calendar opens by itself from the second battle on.
+            self.daily_open = not message.preflight and progress.get().match_count > 1 and progress.daily_status().ready
             go_screen(self, "hub")
+            if message.preflight then open_preflight(self, message.preflight) return end
             local n = progress.claimable_contracts()
-            if n > 0 then toast(self, fmt("contracts_ready", n), ui.C_GREEN) end
+            if n > 0 then toast(self, fmt("contracts_ready", n), ui.C_GREEN)
+            elseif league.ready_goal(progress.league()) then toast(self, i18n.t("league_ready"), ui.C_GOLD) end
+        else
+            self.daily_open = false
         end
     end
 end
